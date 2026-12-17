@@ -14,6 +14,10 @@
 5. Dépôt public : jamais de clé secrète.
 
 ## Code (dossier plat, publié par GitHub Pages : https://ibtissemkhames-hue.github.io/ma-bibliotheque/)
+- Structure (étape « design ») : **matières** (dossiers sans parent) → 9 sous-dossiers créés automatiquement (`sys` : images, resumes, cours, audios, examens, liens, videos, notes, fav) → fichiers. Dossiers imbriqués à volonté. `fav` = dossier virtuel (favoris de la matière). Listes virtuelles `k:pdf|k:img|k:file`. 14 matières créées au premier lancement (`SET.seeded`).
+- Données : `items` ont `folder` et `fav` ; `folders` {id,parent,name,emoji,color,img,sys,order,at} ; image d'un dossier dans `thumbs` clé `f_<id>`. Anciennes fiches sans dossier → rangées par `ensureStructure()` selon `subj`.
+- Navigation : onglets `home, etudes, fav, prof` ; dossier ouvert `U.folder` + pile `FSTACK` (history) ; `SKIPPOP` compte les retours provoqués par le code.
+- Images de l'illustration (maquette d'Ib) : pas encore fournies → emojis + dossiers dessinés en CSS. Si Ib envoie les images, les ajouter (et à `FILES` de `sw.js`).
 - `index.html` (structure + CSS), `app.js` (toute la logique, une IIFE, sans bibliothèque sauf pdf.js), `sw.js` (hors-ligne), `manifest.webmanifest`, icônes.
 - **À chaque modification : augmenter `VERSION` dans `sw.js`** (`bib-v1` → `bib-v2`…). `sw.js` ne supprime que les caches `bib-…` (même domaine github.io que d'autres apps).
 - `pdfjs/` : pdf.js 4.10.38 (build legacy, licence Apache 2.0), chargé seulement à l'ouverture d'un PDF.
@@ -21,8 +25,8 @@
 - Fichiers seulement dans le téléphone : pas de synchronisation ni sauvegarde pour l'instant.
 
 ## Avancement
-- Étape 1 faite : PDF, images, autres fichiers (ajout, matière, recherche, filtres, visionneuse PDF/image, partager/télécharger, suppression avec confirmation + Annuler).
-- À faire : 2) notes écrites + liens ; 3) notes vocales ; 4) vidéos (de préférence en lien) ; puis sauvegarde/export.
+- Fait : fichiers PDF/images/autres + visionneuse ; phase 1 du design (matières, dossiers imbriqués, couleur/icône/image de dossier, déplacer, favoris, recherche globale, onglets, profil).
+- À faire (plan validé avec Ib) : 2) récents + visionneuse comme la maquette (barre de pages en bas) ; 3) notes écrites (post-it, cases à cocher) + liens ; 4) audio (enregistrer, lecteur ±15 s) ; 5) vidéos ; 6) sauvegarde/export.
 
 ## Tester honnêtement
 - `python3 -m http.server`, Playwright + Chromium (360×640). Tout est testé **sur ordinateur seulement**, jamais sur le téléphone d'Ib : le dire. Incertain sur téléphone : bouton retour Android, partage, gros fichiers.
