@@ -1,7 +1,7 @@
 /* Ma Bibliothèque : bibliothèque médicale personnelle (matières → dossiers → fichiers), gardée dans le téléphone (IndexedDB).
    Application indépendante : ses propres données, son propre dépôt.
    Stockage : base IndexedDB « bib_v1 » (version 2) :
-     items   = fiche de chaque élément {id, kind:'pdf'|'img'|'file'|'note'|'link', title, name, type, size, folder, fav, subj, at, op (dernière ouverture), pg (dernière page lue)}
+     items   = fiche de chaque élément {id, kind:'pdf'|'img'|'audio'|'file'|'note'|'link', dur/pos/memo (audio), title, name, type, size, folder, fav, subj, at, op (dernière ouverture), pg (dernière page lue)}
      folders = dossiers {id, parent (null = matière), name, emoji, color, img (0/1), sys ('' ou 'images','resumes','cours','audios','examens','liens','videos','notes','fav'), order, at}
      blobs   = le fichier lui-même (clé = id de l'item)
      thumbs  = petites images d'aperçu (clé = id de l'item, ou 'f_'+id du dossier pour l'image d'un dossier)
@@ -147,6 +147,7 @@
     var ty = (f.type || '').toLowerCase(), nm = (f.name || '').toLowerCase();
     if (ty === 'application/pdf' || /\.pdf$/.test(nm)) return 'pdf';
     if (/^image\//.test(ty) || /\.(jpe?g|png|webp|gif|heic|heif|bmp)$/.test(nm)) return 'img';
+    if (/^audio\//.test(ty) || /\.(mp3|m4a|aac|wav|ogg|oga|opus|weba|amr)$/.test(nm)) return 'audio';
     return 'file';
   }
   function fmtSize(n) {
@@ -159,7 +160,7 @@
     return SET.lang === 'ar' ? s.replace(' Ko', ' ك.ب').replace(' Mo', ' م.ب').replace(' Go', ' ج.ب').replace(' o', ' ب') : s;
   }
   function fmtDate(ts) { try { return new Date(ts).toLocaleDateString(SET.lang === 'ar' ? 'ar-DZ' : 'fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }); } catch (e) { return ''; } }
-  function kindEmoji(k) { return k === 'pdf' ? '📄' : k === 'img' ? '🖼️' : k === 'note' ? '🗒️' : k === 'link' ? '🔗' : '📁'; }
+  function kindEmoji(k) { return k === 'pdf' ? '📄' : k === 'img' ? '🖼️' : k === 'note' ? '🗒️' : k === 'link' ? '🔗' : k === 'audio' ? '🎙️' : '📁'; }
   function isDoc(it) { return it.kind === 'note' || it.kind === 'link'; }
   function baseName(n) { return String(n || '').replace(/\.[a-z0-9]{1,5}$/i, ''); }
   function nFiles(n) { return n + ' ' + tt(n > 1 ? 'fichiers' : 'fichier', 'ملف'); }
@@ -187,13 +188,15 @@
     if (th) inner = '<img src="' + th + '" alt="">';
     else if (it.kind === 'pdf') inner = '<span class="pd">PDF</span>';
     else if (it.kind === 'link' && ytId(it.url)) inner = '<img src="https://i.ytimg.com/vi/' + ytId(it.url) + '/mqdefault.jpg" alt="" onerror="this.parentNode.textContent=\'🎬\'"><span class="play">▶</span>';
+    else if (isAudio(it)) inner = '🎙️';
     else inner = kindEmoji(it.kind);
     var where = '', info;
     if (showPath) { var p = pathOf(it.folder); where = p.map(function (x) { return x.name; }).join(' › ') + ' · '; }
     if (it.kind === 'note') { var ck = it.checks || []; info = (ck.length ? ck.filter(function (c) { return c.d; }).length + '/' + ck.length + ' ✓ • ' : '') + fmtDate(it.up || it.at); }
     else if (it.kind === 'link') info = hostOf(it.url) + ' • ' + fmtDate(it.at);
+    else if (isAudio(it)) info = (it.dur ? fmtDur(it.dur) + ' • ' : '') + fmtSize(it.size) + ' • ' + fmtDate(it.at);
     else info = fmtSize(it.size) + ' • ' + fmtDate(it.at);
-    return '<div class="row"><button class="op" data-act="open" data-id="' + it.id + '"><span class="th ' + it.kind + '" data-th="' + it.id + '"' + (it.kind === 'note' ? ' style="background:' + noteBg(it.color) + '"' : '') + '>' + inner + '</span>' +
+    return '<div class="row"><button class="op" data-act="open" data-id="' + it.id + '"><span class="th ' + (isAudio(it) ? 'audio' : it.kind) + '" data-th="' + it.id + '"' + (it.kind === 'note' ? ' style="background:' + noteBg(it.color) + '"' : '') + '>' + inner + '</span>' +
       '<span class="tx"><span class="nm">' + (it.fav ? '<span style="color:#F2B824">★</span> ' : '') + esc(it.title) + '</span>' +
       '<span class="sm">' + esc(where) + esc(info) + '</span></span></button>' +
       '<button class="mn" data-act="menu" data-id="' + it.id + '" aria-label="' + esc(tt('Options', 'خيارات')) + '">⋮</button></div>';
@@ -269,8 +272,9 @@
       '<div class="fgrid">' +
       '<button class="short" style="background:#EFE9FF" data-act="openF" data-id="k:pdf"><span class="e">📄</span>' + tt('Mes PDF', 'ملفات PDF') + '</button>' +
       '<button class="short" style="background:#E2F5EC" data-act="openF" data-id="k:img"><span class="e">🖼️</span>' + tt('Mes Images', 'صوري') + '</button>' +
+      '<button class="short" style="background:#E5F0FF" data-act="openF" data-id="k:audio"><span class="e">🎙️</span>' + tt('Mes audios', 'تسجيلاتي') + '</button>' +
       '<button class="short" style="background:#FFF1C2" data-act="openF" data-id="k:note"><span class="e">🗒️</span>' + tt('Mes notes', 'ملاحظاتي') + '</button>' +
-      '<button class="short" style="background:#E5F0FF" data-act="openF" data-id="k:link"><span class="e">🔗</span>' + tt('Mes liens', 'روابطي') + '</button>' +
+      '<button class="short" style="background:#E8F7F3" data-act="openF" data-id="k:link"><span class="e">🔗</span>' + tt('Mes liens', 'روابطي') + '</button>' +
       '<button class="short" style="background:#FFE6EE" data-act="openF" data-id="k:file"><span class="e">📁</span>' + tt('Autres fichiers', 'ملفات أخرى') + '</button>' +
       '</div>';
     if (ITEMS.length) {
@@ -291,7 +295,7 @@
     var its = ITEMS.filter(function (it) {
       if (scope && !scope[it.folder]) return false;
       var p = pathOf(it.folder).map(function (x) { return x.name; }).join(' ');
-      var extra = (it.text || '') + ' ' + (it.checks || []).map(function (c) { return c.t; }).join(' ') + ' ' + (it.url || '');
+      var extra = (it.text || '') + ' ' + (it.checks || []).map(function (c) { return c.t; }).join(' ') + ' ' + (it.url || '') + ' ' + (it.memo || '');
       return (it.title + ' ' + (it.name || '') + ' ' + p + ' ' + extra).toLowerCase().indexOf(q) >= 0;
     });
     if (!fs.length && !its.length) return '<div class="empty">' + tt('Aucun résultat.', 'لا توجد نتائج.') + '</div>';
@@ -342,7 +346,7 @@
     var id = U.folder, back = '<button class="ib soft" data-act="back" aria-label="' + esc(tt('Retour', 'رجوع')) + '"><svg class="flip" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>';
     /* listes virtuelles : tous les PDF / images / fichiers */
     if (id.indexOf('k:') === 0) {
-      var k = id.slice(2), lb = k === 'pdf' ? tt('Mes PDF', 'ملفات PDF') : k === 'img' ? tt('Mes Images', 'صوري') : k === 'note' ? tt('Mes notes', 'ملاحظاتي') : k === 'link' ? tt('Mes liens', 'روابطي') : tt('Mes fichiers', 'ملفاتي');
+      var k = id.slice(2), lb = k === 'pdf' ? tt('Mes PDF', 'ملفات PDF') : k === 'img' ? tt('Mes Images', 'صوري') : k === 'note' ? tt('Mes notes', 'ملاحظاتي') : k === 'link' ? tt('Mes liens', 'روابطي') : k === 'audio' ? tt('Mes audios', 'تسجيلاتي') : tt('Mes fichiers', 'ملفاتي');
       var l = ITEMS.filter(function (it) { return it.kind === k; });
       return '<div class="hdr">' + back + '<span class="t">' + esc(lb) + ' <small>(' + l.length + ')</small></span><span class="ib"></span></div>' +
         (l.length ? rowsHtml(l, true) : '<div class="empty">' + tt('Rien pour l\'instant.', 'لا شيء حاليًا.') + '</div>');
@@ -365,11 +369,11 @@
     if (ch.length) h += '<div class="fgrid">' + ch.map(tile).join('') + '</div>';
     if (f.sys !== 'fav' && (!f.parent || ch.length)) h += '<button class="pillbtn" data-act="newFolder">＋ ' + tt('Ajouter un dossier', 'إضافة مجلد') + ' ✨</button>';
     if (its.length || (!ch.length && f.parent)) {
-      var c = { all: its.length, pdf: 0, img: 0, note: 0, link: 0, file: 0 };
+      var c = { all: its.length, pdf: 0, img: 0, audio: 0, note: 0, link: 0, file: 0 };
       its.forEach(function (it) { c[it.kind]++; });
       var shown = its.filter(function (it) { return U.kind === 'all' || it.kind === U.kind; });
       if (ch.length || !f.parent) h += '<div class="sec"><h2>' + tt('Fichiers', 'الملفات') + '</h2></div>';
-      h += '<div class="chips">' + [['all', tt('Tous', 'الكل')], ['pdf', 'PDF'], ['img', tt('Images', 'صور')], ['note', tt('Notes', 'ملاحظات')], ['link', tt('Liens', 'روابط')], ['file', tt('Autres', 'أخرى')]].filter(function (x) { return x[0] === 'all' || c[x[0]]; })
+      h += '<div class="chips">' + [['all', tt('Tous', 'الكل')], ['pdf', 'PDF'], ['img', tt('Images', 'صور')], ['audio', tt('Audios', 'صوتيات')], ['note', tt('Notes', 'ملاحظات')], ['link', tt('Liens', 'روابط')], ['file', tt('Autres', 'أخرى')]].filter(function (x) { return x[0] === 'all' || c[x[0]]; })
         .map(function (x) { return '<button class="chip' + (U.kind === x[0] ? ' on' : '') + '" data-act="kind" data-k="' + x[0] + '">' + esc(x[1]) + '<b>' + c[x[0]] + '</b></button>'; }).join('') + '</div>';
       if (shown.length) h += rowsHtml(shown, f.sys === 'fav');
       else h += '<div class="empty"><span class="big">' + esc(f.emoji || '📁') + '</span>' +
@@ -382,7 +386,7 @@
   var BUSY = {};
   function loadThumbs(list) {
     list.forEach(function (it) {
-      if (THUMBS[it.id] !== undefined || BUSY[it.id] || isDoc(it)) return;
+      if (THUMBS[it.id] !== undefined || BUSY[it.id] || (it.kind !== 'img' && it.kind !== 'pdf')) return;
       BUSY[it.id] = 1;
       getBlob('thumbs', it.id).then(function (b) {
         if (b) return b;
@@ -503,7 +507,7 @@
       '<button class="opt" data-act="newFolder"><span class="e">📁</span><span>' + (inF ? tt('Nouveau dossier', 'مجلد جديد') : tt('Nouvelle matière', 'مادة جديدة')) + '</span></button>' +
       '<button class="opt" data-act="newNote"><span class="e">🗒️</span><span>' + tt('Note écrite', 'ملاحظة كتابية') + '<small>' + tt('Texte et cases à cocher', 'نص وخانات ✓') + '</small></span></button>' +
       '<button class="opt" data-act="newLink"><span class="e">🔗</span><span>' + tt('Lien', 'رابط') + '<small>' + tt('Site, vidéo YouTube, Drive…', 'موقع، فيديو يوتيوب، درايف…') + '</small></span></button>' +
-      '<button class="opt dis" data-act="soon"><span class="e">🎙️</span><span>' + tt('Note vocale', 'ملاحظة صوتية') + '<small>' + tt('Bientôt', 'قريبًا') + '</small></span></button>' +
+      '<button class="opt" data-act="newAudio"><span class="e">🎙️</span><span>' + tt('Note vocale', 'ملاحظة صوتية') + '<small>' + tt('Enregistrer avec le micro', 'سجّلي بالميكروفون') + '</small></span></button>' +
       '</div>');
   }
 
@@ -803,6 +807,204 @@
     else if (text || title) newNote((title ? title + '\n' : '') + text);
   }
 
+  /* ---------- notes vocales : enregistrer ----------
+     item audio : {id, kind:'audio', title, name, type, size, dur (secondes), pos (dernière position écoutée), memo (note écrite), folder, fav, at} */
+  function isAudio(it) { return it.kind === 'audio' || (it.kind === 'file' && (/^audio\//.test(it.type || '') || /\.(mp3|m4a|aac|wav|ogg|oga|opus|weba|amr|3gp)$/i.test(it.name || ''))); }
+  function fmtDur(s) {
+    s = Math.max(0, Math.floor(s || 0)); var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+    return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x;
+  }
+  var REC = null;
+  var MIC = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true"><rect x="8.5" y="2" width="7" height="13" rx="3.5"/><path d="M5 11a7 7 0 0 0 14 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 18v3M8.5 21.5h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  function newAudio() {
+    if (!navigator.mediaDevices || !window.MediaRecorder) { toast(tt('L\'enregistrement n\'est pas possible sur ce navigateur', 'التسجيل غير ممكن على هذا المتصفح')); return; }
+    var d = destFor('audios');
+    if (d) { openRecorder(d); return; }
+    chooseFolderThen(tt('Nouvelle note vocale', 'ملاحظة صوتية جديدة'), function (fid) { openRecorder(fid); });
+  }
+  function openRecorder(folder) {
+    REC = { state: 'idle', folder: folder, chunks: [], acc: 0, t0: 0, title: tt('Note vocale', 'ملاحظة صوتية') + ' ' + new Date().toLocaleDateString(SET.lang === 'ar' ? 'ar-DZ' : 'fr-FR', { day: '2-digit', month: '2-digit' }) + ' ' + new Date().toTimeString().slice(0, 5) };
+    $('viewer').innerHTML = '<div class="vw aud" id="rec"></div>';
+    pushLayer(closeRecorder);
+    drawRec();
+  }
+  function recElapsed() { return REC ? (REC.acc + (REC.state === 'rec' ? Date.now() - REC.t0 : 0)) / 1000 : 0; }
+  function drawRec() {
+    var r = REC; if (!r || !$('rec')) return;
+    var back = '<button class="ib" data-act="vclose" aria-label="' + esc(tt('Retour', 'رجوع')) + '"><svg class="flip" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>';
+    var bars = ''; for (var i = 0; i < 9; i++) bars += '<i></i>';
+    var h = '<div class="bar">' + back + '<div class="t" style="text-align:center">' + tt('Note vocale', 'ملاحظة صوتية') + '</div><span class="ib"></span></div><div class="body abody">' +
+      '<div class="mic' + (r.state === 'rec' ? ' live' : '') + '"><div class="wv l" id="wvL">' + bars + '</div><span class="mi">' + MIC + '</span><div class="wv r" id="wvR">' + bars + '</div></div>' +
+      '<div class="atime" id="rTime">' + fmtDur(recElapsed()) + '</div>' +
+      '<div class="ast">' + (r.state === 'idle' ? tt('Appuyez sur le bouton pour commencer', 'اضغطي على الزر للبدء') : r.state === 'rec' ? '● ' + tt('Enregistrement…', 'جارٍ التسجيل…') : r.state === 'paused' ? tt('En pause', 'متوقف مؤقتًا') : r.state === 'saving' ? tt('Finalisation…', 'جارٍ الإنهاء…') : tt('Terminé', 'انتهى')) + '</div>';
+    if (r.state === 'done') {
+      h += '<div class="savebox"><label for="rTitle">' + tt('Titre', 'العنوان') + '</label><input type="text" id="rTitle" maxlength="120" value="' + esc(r.title) + '">' +
+        '<button class="nfold" data-act="rFolder" style="margin-top:12px">📁 ' + esc(pathOf(r.folder).map(function (x) { return x.name; }).join(' › ')) + ' <small>· ' + tt('changer', 'تغيير') + '</small></button>' +
+        '<div class="btns"><button class="b dng" data-act="rAskDiscard">' + tt('Jeter', 'حذف التسجيل') + '</button><button class="b pr" data-act="rSave">' + tt('Enregistrer', 'حفظ') + '</button></div></div>';
+    } else if (r.state !== 'saving') {
+      h += '<div class="actl">' +
+        (r.state === 'idle' ? '<button class="pbig rec" data-act="rStart" aria-label="' + esc(tt('Enregistrer', 'تسجيل')) + '">●</button>' :
+          '<button class="pside" data-act="rStop" aria-label="' + esc(tt('Terminer', 'إنهاء')) + '">■<small>' + tt('Terminer', 'إنهاء') + '</small></button>' +
+          (r.state === 'rec' ? '<button class="pbig" data-act="rPause" aria-label="Pause">❚❚</button>' : '<button class="pbig rec" data-act="rResume" aria-label="' + esc(tt('Reprendre', 'متابعة')) + '">●</button>') +
+          '<span class="pside"></span>') + '</div>' +
+        (r.state !== 'idle' ? '<p class="hint">' + tt('Gardez l\'écran allumé pendant l\'enregistrement.', 'أبقي الشاشة مضاءة أثناء التسجيل.') + '</p>' : '');
+    }
+    $('rec').innerHTML = h + '</div>';
+  }
+  function recTick() {
+    if (!REC) return;
+    var t = $('rTime'); if (t) t.textContent = fmtDur(recElapsed());
+    if (REC.an && REC.state === 'rec') {
+      var a = new Uint8Array(REC.an.fftSize); REC.an.getByteTimeDomainData(a);
+      var mx = 0; for (var i = 0; i < a.length; i++) mx = Math.max(mx, Math.abs(a[i] - 128));
+      var lv = Math.min(1, mx / 64);
+      ['wvL', 'wvR'].forEach(function (id) { var w = $(id); if (!w) return; Array.prototype.forEach.call(w.children, function (b, j) { b.style.height = (6 + lv * (18 + 30 * Math.abs(Math.sin(j * 1.7 + Date.now() / 160)))) + 'px'; }); });
+    }
+  }
+  function startRec() {
+    var r = REC;
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (st) {
+      if (REC !== r) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
+      var mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm'].filter(function (m) { return MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m); })[0] || '';
+      var mr = new MediaRecorder(st, mime ? { mimeType: mime, audioBitsPerSecond: 48000 } : undefined);
+      r.stream = st; r.mr = mr; r.mime = mr.mimeType || mime || 'audio/webm';
+      mr.ondataavailable = function (e) { if (e.data && e.data.size) r.chunks.push(e.data); };
+      mr.onstop = function () {
+        r.blob = new Blob(r.chunks, { type: r.mime.split(';')[0] });
+        r.state = 'done';
+        if (r.autosave) saveRec(r); else if (REC === r) drawRec();
+      };
+      try { var AC = window.AudioContext || window.webkitAudioContext; r.ac = new AC(); var src = r.ac.createMediaStreamSource(st); r.an = r.ac.createAnalyser(); r.an.fftSize = 512; src.connect(r.an); } catch (e) { }
+      if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { r.lock = l; }).catch(function () { });
+      mr.start(1000); r.t0 = Date.now(); r.state = 'rec';
+      r.timer = setInterval(recTick, 120);
+      drawRec();
+    }).catch(function () {
+      toast(tt('Micro refusé : autorisez le micro pour ce site dans Chrome', 'تم رفض الميكروفون: اسمحي به لهذا الموقع في Chrome'));
+    });
+  }
+  function stopRec(r) {
+    if (!r || !r.mr || (r.state !== 'rec' && r.state !== 'paused')) return false;
+    if (r.state === 'rec') r.acc += Date.now() - r.t0;
+    r.state = 'saving';
+    clearInterval(r.timer);
+    try { r.mr.stop(); } catch (e) { }
+    if (r.stream) r.stream.getTracks().forEach(function (t) { t.stop(); });
+    if (r.ac) { try { r.ac.close(); } catch (e) { } }
+    if (r.lock) { try { r.lock.release(); } catch (e) { } }
+    return true;
+  }
+  function saveRec(r) {
+    if (!r.blob || !r.blob.size) { toast(tt('Enregistrement vide', 'التسجيل فارغ')); return Promise.resolve(); }
+    var ext = /mp4/.test(r.mime) ? 'm4a' : /ogg/.test(r.mime) ? 'ogg' : 'webm';
+    var it = { id: uid(), kind: 'audio', title: (r.title || '').trim().slice(0, 120) || tt('Note vocale', 'ملاحظة صوتية'), name: 'note-vocale-' + new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-') + '.' + ext,
+      type: r.blob.type, size: r.blob.size, dur: Math.round(r.acc / 1000), folder: r.folder, fav: false, subj: '', at: Date.now() };
+    SET.last = r.folder; saveSet();
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () { });
+    return putItem(it, r.blob, null).then(refresh).then(function () { toast(tt('Note vocale enregistrée ✓', 'تم حفظ الملاحظة الصوتية ✓')); })
+      .catch(function () { toast(tt('Erreur d\'enregistrement : espace insuffisant ?', 'خطأ في الحفظ: ربما المساحة غير كافية؟')); });
+  }
+  /* fermer l'enregistreur (bouton retour) : on ne perd jamais un enregistrement, il est sauvegardé */
+  function closeRecorder() {
+    var r = REC; REC = null; $('viewer').innerHTML = '';
+    if (!r) return render();
+    if (r.discard) { render(); return; }
+    if (r.state === 'rec' || r.state === 'paused') { r.autosave = true; stopRec(r); return; }
+    if (r.state === 'saving') { r.autosave = true; return; }
+    if (r.state === 'done') { saveRec(r); return; }
+    render();
+  }
+
+  /* ---------- notes vocales : écouter (comme la maquette) ---------- */
+  var AUD = null;
+  function openAudio(it) {
+    markOpened(it);
+    AUD = { it: it, el: null, url: null, rate: 1, dur: it.dur || 0 };
+    $('viewer').innerHTML = '<div class="vw aud" id="aud"></div>';
+    pushLayer(closeAudio);
+    var bars = ''; for (var i = 0; i < 9; i++) bars += '<i></i>';
+    $('aud').innerHTML = '<div class="bar"><button class="ib" data-act="vclose" aria-label="' + esc(tt('Retour', 'رجوع')) + '"><svg class="flip" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>' +
+      '<div class="t" id="vtitle">' + esc(it.title) + '</div>' +
+      '<button class="ib" data-act="download" data-id="' + it.id + '" aria-label="' + esc(tt('Télécharger', 'تنزيل')) + '">⬇</button>' +
+      '<button class="ib" data-act="menu" data-id="' + it.id + '" aria-label="' + esc(tt('Options', 'خيارات')) + '">⋮</button></div>' +
+      '<div class="body abody"><div class="mic" id="aMic"><div class="wv l">' + bars + '</div><span class="mi">' + MIC + '</span><div class="wv r">' + bars + '</div></div>' +
+      '<h2 class="atitle" id="aTitle">' + esc(it.title) + '</h2><div class="adur" id="aDur">' + (it.dur ? fmtDur(it.dur) : '') + '</div>' +
+      '<input type="range" id="aSeek" min="0" max="1000" value="0" aria-label="' + esc(tt('Position', 'الموضع')) + '">' +
+      '<div class="atimes"><span id="aCur">0:00</span><span id="aTot">' + (it.dur ? fmtDur(it.dur) : '--:--') + '</span></div>' +
+      '<div class="actl"><button class="pside" data-act="aSkip" data-s="-15" aria-label="-15 s"><span class="sk">↺<b>15</b></span></button>' +
+      '<button class="pbig" data-act="aPlay" id="aPlay" aria-label="Lecture">▶</button>' +
+      '<button class="pside" data-act="aSkip" data-s="15" aria-label="+15 s"><span class="sk">↻<b>15</b></span></button></div>' +
+      '<button class="speed" data-act="aRate" id="aRate">1×</button>' +
+      '<div id="aMemo"></div></div>';
+    drawMemo();
+    getBlob('blobs', it.id).then(function (b) {
+      if (!AUD || AUD.it !== it) return;
+      if (!b) throw new Error('missing');
+      var a = new Audio(); AUD.el = a; AUD.url = URL.createObjectURL(b); a.preload = 'metadata'; a.src = AUD.url;
+      var fixing = false;
+      a.addEventListener('loadedmetadata', function () {
+        /* les fichiers enregistrés dans Chrome n'indiquent pas leur durée : petite astuce pour la trouver */
+        if (!isFinite(a.duration)) { fixing = true; a.currentTime = 1e7; }
+        else startPos();
+      });
+      a.addEventListener('durationchange', function () { if (fixing && isFinite(a.duration)) { fixing = false; a.currentTime = 0; startPos(); } });
+      a.addEventListener('timeupdate', function () { if (!fixing) audUi(); });
+      a.addEventListener('play', audUi); a.addEventListener('pause', audUi);
+      a.addEventListener('ended', function () { audUi(); });
+      function startPos() {
+        var d = audDur(); if (d && (!it.dur || Math.abs(d - it.dur) > 1)) { AUD.dur = d; }
+        if (it.pos > 5 && it.pos < d - 5) { a.currentTime = it.pos; toast(tt('Reprise à ', 'متابعة من ') + fmtDur(it.pos)); }
+        audUi();
+      }
+      if ('mediaSession' in navigator) {
+        try {
+          navigator.mediaSession.metadata = new MediaMetadata({ title: it.title, artist: tt('Ma Bibliothèque', 'مكتبتي') });
+          navigator.mediaSession.setActionHandler('seekbackward', function () { audSkip(-15); });
+          navigator.mediaSession.setActionHandler('seekforward', function () { audSkip(15); });
+        } catch (e) { }
+      }
+    }).catch(function () { toast(tt('Fichier introuvable', 'الملف غير موجود')); });
+  }
+  function audDur() { var a = AUD && AUD.el; return a && isFinite(a.duration) && a.duration > 0 ? a.duration : (AUD ? AUD.dur : 0); }
+  function audUi() {
+    var A = AUD; if (!A || !A.el) return;
+    var a = A.el, d = audDur(), c = a.currentTime || 0;
+    if ($('aCur')) $('aCur').textContent = fmtDur(c);
+    if ($('aTot') && d) $('aTot').textContent = fmtDur(d);
+    if ($('aDur') && d) $('aDur').textContent = fmtDur(d);
+    if ($('aSeek') && !A.dragging) { $('aSeek').value = d ? Math.round(c / d * 1000) : 0; $('aSeek').style.setProperty('--p', (d ? c / d * 100 : 0) + '%'); }
+    if ($('aPlay')) { $('aPlay').textContent = a.paused ? '▶' : '❚❚'; $('aPlay').style.paddingLeft = a.paused ? '6px' : '0'; }
+    if ($('aMic')) $('aMic').classList.toggle('live', !a.paused);
+  }
+  function audSkip(s) { var a = AUD && AUD.el; if (!a) return; a.currentTime = Math.max(0, Math.min(audDur() || 1e9, a.currentTime + s)); audUi(); }
+  function drawMemo() {
+    var A = AUD, el = $('aMemo'); if (!A || !el) return;
+    var it = find(A.it.id) || A.it;
+    el.innerHTML = it.memo ? '<div class="memo" data-act="aMemoEdit"><b>📝 ' + tt('Ma note', 'ملاحظتي') + '</b><div>' + esc(it.memo).replace(/\n/g, '<br>') + '</div></div>' :
+      '<button class="addmemo" data-act="aMemoEdit">📝 ' + tt('Ajouter une note', 'إضافة ملاحظة') + '</button>';
+  }
+  function memoSheet() {
+    var it = AUD && (find(AUD.it.id) || AUD.it); if (!it) return;
+    sheet('<h2>📝 ' + tt('Ma note sur cet audio', 'ملاحظتي على هذا التسجيل') + '</h2><textarea id="mTxt" rows="6" style="width:100%;border:1px solid #F1CFDC;border-radius:12px;padding:10px 12px;font-size:14px;outline:none;resize:vertical">' + esc(it.memo || '') + '</textarea>' +
+      (AUD.el ? '<button class="b sec" data-act="mTime" style="margin-top:8px;min-width:0;flex:none;padding:8px 12px">⏱ ' + tt('Insérer le moment actuel', 'إدراج الوقت الحالي') + ' (' + fmtDur(AUD.el.currentTime) + ')</button>' : '') +
+      '<div class="btns"><button class="b sec" data-act="close">' + tt('Annuler', 'إلغاء') + '</button><button class="b pr" data-act="mSave" data-id="' + it.id + '">' + tt('Enregistrer', 'حفظ') + '</button></div>');
+  }
+  function closeAudio() {
+    var A = AUD; AUD = null; if (!A) return;
+    if (A.el) {
+      var pos = A.el.currentTime || 0, d = audDur(), fresh = find(A.it.id), ex = {};
+      try { A.el.pause(); } catch (e) { }
+      if (fresh) {
+        if (Math.abs((fresh.pos || 0) - pos) > 2) ex.pos = pos > d - 5 ? 0 : Math.round(pos);
+        if (d && (!fresh.dur || Math.abs(fresh.dur - d) > 1)) ex.dur = Math.round(d);
+        if (Object.keys(ex).length) markOpened(fresh, ex);
+      }
+    }
+    if (A.url) URL.revokeObjectURL(A.url);
+    $('viewer').innerHTML = '';
+    render();
+  }
+
   /* ---------- menu d'un fichier ---------- */
   function menuSheet(id) {
     var it = find(id); if (!it) return;
@@ -838,6 +1040,7 @@
     var it = find(id); if (!it) return;
     closeSheet();
     if (VIEW && VIEW.it.id === id) { SKIPPOP++; LAYERS.pop(); closeViewer(); try { history.back(); } catch (e) { SKIPPOP--; } }
+    if (AUD && AUD.it.id === id) { SKIPPOP++; LAYERS.pop(); closeAudio(); try { history.back(); } catch (e) { SKIPPOP--; } }
     if (NE && NE.id === id) { NE.deleted = true; SKIPPOP++; LAYERS.pop(); closeNote(); try { history.back(); } catch (e) { SKIPPOP--; } }
     Promise.all([getBlob('blobs', id), getBlob('thumbs', id)]).then(function (r) {
       var keep = { it: it, blob: r[0], thumb: r[1] };
@@ -889,6 +1092,7 @@
   function openViewer(id) {
     var it = find(id); if (!it) return;
     if (it.kind === 'note') { openNote(id); return; }
+    if (isAudio(it)) { openAudio(it); return; }
     if (it.kind === 'link') { openLink(it); return; }
     markOpened(it);
     if (it.kind === 'file') { menuSheet(id); return; }
@@ -1032,7 +1236,7 @@
     else if (a === 'menu') menuSheet(id);
     else if (a === 'favT') { var it0 = find(id); closeSheet(); updItem(id, function (n) { n.fav = !n.fav; }, it0 && !it0.fav ? tt('Ajouté aux favoris ⭐', 'أضيف إلى المفضلة ⭐') : tt('Retiré des favoris', 'أزيل من المفضلة')); }
     else if (a === 'rename') renameSheet(id);
-    else if (a === 'saveRename') { var v = ($('eTitle').value || '').trim().slice(0, 120); closeSheet(); if (v) { updItem(id, function (n) { n.title = v; }, tt('Modifié ✓', 'تم التعديل ✓')); if (VIEW && VIEW.it.id === id) { VIEW.it.title = v; $('vtitle').textContent = v; } } }
+    else if (a === 'saveRename') { var v = ($('eTitle').value || '').trim().slice(0, 120); closeSheet(); if (v) { updItem(id, function (n) { n.title = v; }, tt('Modifié ✓', 'تم التعديل ✓')); if (VIEW && VIEW.it.id === id) { VIEW.it.title = v; $('vtitle').textContent = v; } if (AUD && AUD.it.id === id) { AUD.it.title = v; $('vtitle').textContent = v; $('aTitle').textContent = v; } } }
     else if (a === 'iMove') moveSheet('item', id);
     else if (a === 'doMove') doMove();
     else if (a === 'askDel') askDel(id);
@@ -1040,7 +1244,22 @@
     else if (a === 'undo') { var f = UNDO; UNDO = null; $('toast').innerHTML = ''; if (f) f(); }
     else if (a === 'share') { var it = find(id); if (it) share(it); }
     else if (a === 'download') { var it2 = find(id); if (it2) download(it2); }
-    else if (a === 'vclose') { if (VIEW || NE) popLayer(false); }
+    else if (a === 'vclose') { if (VIEW || NE || REC || AUD) popLayer(false); }
+    else if (a === 'newAudio') { closeSheet(); setTimeout(newAudio, 30); }
+    else if (a === 'rStart') startRec();
+    else if (a === 'rPause') { if (REC && REC.mr && REC.state === 'rec') { REC.mr.pause(); REC.acc += Date.now() - REC.t0; REC.state = 'paused'; drawRec(); } }
+    else if (a === 'rResume') { if (REC && REC.mr && REC.state === 'paused') { REC.mr.resume(); REC.t0 = Date.now(); REC.state = 'rec'; drawRec(); } }
+    else if (a === 'rStop') { if (stopRec(REC)) drawRec(); }
+    else if (a === 'rSave') { if (REC && REC.state === 'done') popLayer(false); }
+    else if (a === 'rFolder') { var r0 = REC; chooseFolderThen(tt('Ranger la note vocale', 'مكان التسجيل'), function (fid) { if (REC === r0) { REC.folder = fid; drawRec(); } }); PICK = REC.folder; document.querySelectorAll('#tree button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-id') === PICK); }); scrollTree(); }
+    else if (a === 'rAskDiscard') sheet('<h2>' + tt('Jeter cet enregistrement ?', 'حذف هذا التسجيل؟') + '</h2><p>' + tt('Il ne sera pas enregistré.', 'لن يتم حفظه.') + ' (' + fmtDur(recElapsed()) + ')</p><div class="btns"><button class="b sec" data-act="close">' + tt('Garder', 'إبقاء') + '</button><button class="b dng" data-act="rDiscard">' + tt('Jeter', 'حذف') + '</button></div>');
+    else if (a === 'rDiscard') { if (REC) REC.discard = true; closeSheet(); setTimeout(function () { if (REC) popLayer(false); toast(tt('Enregistrement jeté', 'تم حذف التسجيل')); }, 60); }
+    else if (a === 'aPlay') { var ae = AUD && AUD.el; if (ae) { if (ae.paused) ae.play().catch(function () { toast(tt('Lecture impossible', 'تعذّر التشغيل')); }); else ae.pause(); } }
+    else if (a === 'aSkip') audSkip(+el.getAttribute('data-s'));
+    else if (a === 'aRate') { if (AUD) { var rs = [1, 1.25, 1.5, 2, 0.75], ri = (rs.indexOf(AUD.rate) + 1) % rs.length; AUD.rate = rs[ri]; if (AUD.el) AUD.el.playbackRate = AUD.rate; el.textContent = String(AUD.rate).replace('.', ',') + '×'; } }
+    else if (a === 'aMemoEdit') memoSheet();
+    else if (a === 'mTime') { var mt = $('mTxt'); if (mt && AUD && AUD.el) { var stamp = '[' + fmtDur(AUD.el.currentTime) + '] '; mt.value = mt.value + (mt.value && !/\n$/.test(mt.value) ? '\n' : '') + stamp; mt.focus(); } }
+    else if (a === 'mSave') { var mv = ($('mTxt').value || '').slice(0, 5000); closeSheet(); updItem(id, function (n) { n.memo = mv; }, tt('Note enregistrée ✓', 'تم حفظ الملاحظة ✓')); setTimeout(drawMemo, 400); }
     else if (a === 'newNote') { closeSheet(); setTimeout(function () { newNote(''); }, 30); }
     else if (a === 'newLink') { closeSheet(); setTimeout(function () { linkSheet(null); }, 30); }
     else if (a === 'afterPick') { var cb = AFTERPICK, fid = PICK; if (!fid || !FMAP[fid]) { toast(tt('Choisissez un dossier', 'اختاري مجلدًا')); return; } AFTERPICK = null; closeSheet(); if (cb) setTimeout(function () { cb(fid); }, 30); }
@@ -1071,6 +1290,10 @@
       folderSheet(FEDIT.id, FEDIT.parent);
     });
   });
+  document.addEventListener('change', function (ev) {
+    var t = ev.target;
+    if (AUD && t.id === 'aSeek') { AUD.dragging = false; if (AUD.el) AUD.el.currentTime = t.value / 1000 * audDur(); audUi(); }
+  });
   document.addEventListener('keydown', function (ev) {
     var t = ev.target;
     if (NE && ev.key === 'Enter' && t.hasAttribute && t.hasAttribute('data-ck')) { ev.preventDefault(); var i = +t.getAttribute('data-ck'); NE.checks.splice(i + 1, 0, { t: '', d: false }); NE.dirty = true; drawNote(i + 1); }
@@ -1081,6 +1304,8 @@
     if (t.id === 'q') { U.q = t.value; var r = $('results'); if (U.q.trim() && r) r.innerHTML = searchResults(U.q, null); else { render(); var q = $('q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } } }
     else if (t.id === 'fq') { U.fq = t.value; render(); var fq = $('fq'); if (fq) { fq.focus(); fq.setSelectionRange(fq.value.length, fq.value.length); } }
     else if (t.id === 'pName') { SET.name = t.value.slice(0, 40); saveSet(); }
+    else if (REC && t.id === 'rTitle') REC.title = t.value;
+    else if (AUD && t.id === 'aSeek') { AUD.dragging = true; var d0 = audDur(); t.style.setProperty('--p', (t.value / 10) + '%'); if ($('aCur')) $('aCur').textContent = fmtDur(t.value / 1000 * d0); }
     else if (NE && t.id === 'neTitle') { NE.title = t.value; NE.dirty = true; }
     else if (NE && t.id === 'neText') { NE.text = t.value; NE.dirty = true; grow(t); }
     else if (NE && t.hasAttribute && t.hasAttribute('data-ck')) { var i = +t.getAttribute('data-ck'); if (NE.checks[i]) { NE.checks[i].t = t.value; NE.dirty = true; } }
