@@ -11,7 +11,7 @@
   'use strict';
 
   /* ---------- réglages et traduction ---------- */
-  var SET = { lang: 'fr', name: '', seeded: 0, last: '', lastBackup: 0 };
+  var SET = { lang: 'fr', name: '', seeded: 0, last: '', lastBackup: 0, sort: 'new' };
   try {
     var s0 = JSON.parse(localStorage.getItem('bib_set') || '{}') || {};
     if (s0.lang === 'fr' || s0.lang === 'ar') SET.lang = s0.lang;
@@ -19,6 +19,7 @@
     if (s0.seeded) SET.seeded = 1;
     if (typeof s0.last === 'string') SET.last = s0.last;
     if (typeof s0.lastBackup === 'number') SET.lastBackup = s0.lastBackup;
+    if (s0.sort === 'old' || s0.sort === 'az' || s0.sort === 'size') SET.sort = s0.sort;
   } catch (e) { }
   function saveSet() { try { localStorage.setItem('bib_set', JSON.stringify(SET)); } catch (e) { } }
   function tt(fr, ar) { return SET.lang === 'ar' ? ar : fr; }
@@ -185,7 +186,29 @@
       '<div class="nm">' + esc(f.name) + '</div><div class="ct">' + folderCount(f) + '</div></button>';
   }
   function addTile(label) { return '<button class="ftile add" data-act="newFolder"><span class="plus">＋</span><span class="nm">' + label + '</span></button>'; }
-  function row(it, showPath) {
+  /* petites icônes dessinées (traits) */
+  var ICP = {
+    grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/>',
+    img: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-9 9"/>',
+    pdf: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+    audio: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+    video: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.5 9.2l4.5 2.8-4.5 2.8z"/>',
+    note: '<path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5M8.5 9h7M8.5 12.5h4"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    file: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
+    sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/><path d="M4 12h13M21 12h-0"/>',
+    dots: '<circle cx="12" cy="5.5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="18.5" r="1.4"/>'
+  };
+  function ico(n, sz, fill) { return '<svg class="ico" width="' + (sz || 18) + '" height="' + (sz || 18) + '" viewBox="0 0 24 24" fill="' + (fill || 'none') + '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICP[n] || ICP.file) + '</svg>'; }
+  function kindKey(it) { return isAudio(it) ? 'audio' : it.kind === 'link' && ytId(it.url) ? 'video' : ICP[it.kind] ? it.kind : 'file'; }
+  function kindName(it) {
+    var k = isAudio(it) ? 'audio' : it.kind;
+    return { pdf: 'PDF', img: tt('Image', 'صورة'), audio: tt('Audio', 'صوت'), video: tt('Vidéo', 'فيديو'), note: tt('Note', 'ملاحظة'), link: ytId(it.url) ? 'YouTube' : tt('Lien', 'رابط') }[k] || tt('Fichier', 'ملف');
+  }
+  var ACCENTS = ['#38B2C9', '#F5A35C', '#F28BA0', '#6EA8F5', '#F07AA0', '#B79CFF'];
+  function row(it, showPath, i) {
     var th = THUMBS[it.id], inner;
     if (th) inner = '<img src="' + th + '" alt="">';
     else if (it.kind === 'pdf') inner = '<span class="pd">PDF</span>';
@@ -199,14 +222,19 @@
     else if (it.kind === 'link') info = hostOf(it.url) + ' • ' + fmtDate(it.at);
     else if (isAudio(it) || it.kind === 'video') info = (it.dur ? fmtDur(it.dur) + ' • ' : '') + fmtSize(it.size) + ' • ' + fmtDate(it.at);
     else info = fmtSize(it.size) + ' • ' + fmtDate(it.at);
-    return '<div class="row"><button class="op" data-act="open" data-id="' + it.id + '"><span class="th ' + (isAudio(it) ? 'audio' : it.kind) + '" data-th="' + it.id + '"' + (it.kind === 'note' ? ' style="background:' + noteBg(it.color) + '"' : '') + '>' + inner + '</span>' +
-      '<span class="tx"><span class="nm">' + (it.fav ? '<span style="color:#F2B824">★</span> ' : '') + esc(it.title) + '</span>' +
-      '<span class="sm">' + esc(where) + esc(info) + '</span></span></button>' +
-      '<button class="mn" data-act="menu" data-id="' + it.id + '" aria-label="' + esc(tt('Options', 'خيارات')) + '">⋮</button></div>';
+    var kk = kindKey(it);
+    return '<div class="row r2" style="--ac:' + ACCENTS[(i || 0) % ACCENTS.length] + '">' +
+      '<button class="th ' + (isAudio(it) ? 'audio' : it.kind) + '" data-act="open" data-id="' + it.id + '" data-th="' + it.id + '"' + (it.kind === 'note' ? ' style="background:' + noteBg(it.color) + '"' : '') + ' aria-label="' + esc(tt('Ouvrir', 'فتح')) + '">' + inner + '</button>' +
+      '<div class="tx"><button class="nm" data-act="open" data-id="' + it.id + '">' + esc(it.title) + '</button>' +
+      '<span class="sm">' + ico(kk, 14) + ' ' + esc(where) + esc(info) + '</span>' +
+      '<span class="tl"><span class="kp">' + ico(kk, 15) + esc(kindName(it)) + '</span>' +
+      '<button class="stb' + (it.fav ? ' on' : '') + '" data-act="favQ" data-id="' + it.id + '" aria-label="' + esc(it.fav ? tt('Retirer des favoris', 'إزالة من المفضلة') : tt('Ajouter aux favoris', 'إضافة إلى المفضلة')) + '">' + ico('star', 16, it.fav ? 'currentColor' : 'none') + '</button></span></div>' +
+      '<button class="mn" data-act="menu" data-id="' + it.id + '" aria-label="' + esc(tt('Options', 'خيارات')) + '">' + ico('dots', 20, 'currentColor') + '</button></div>';
   }
+  var SORTS = { new: function (a, b) { return b.at - a.at; }, old: function (a, b) { return a.at - b.at; }, az: function (a, b) { return a.title.localeCompare(b.title, 'fr', { numeric: true }); }, size: function (a, b) { return (b.size || 0) - (a.size || 0); } };
   function rowsHtml(list, showPath, keepOrder) {
-    if (!keepOrder) list = list.slice().sort(function (a, b) { return b.at - a.at; });
-    var h = '<div class="rows">' + list.map(function (it) { return row(it, showPath); }).join('') + '</div>';
+    if (!keepOrder) list = list.slice().sort(SORTS[SET.sort] || SORTS.new);
+    var h = '<div class="rows">' + list.map(function (it, i) { return row(it, showPath, i); }).join('') + '</div>';
     setTimeout(function () { loadThumbs(list); }, 0);
     return h;
   }
@@ -252,6 +280,9 @@
     else if (U.tab === 'prof') h = profView();
     else h = homeView();
     $('app').innerHTML = h;
+    var cf = U.folder && FMAP[U.folder], ac = cf && cf.parent ? (COLORS[cf.color] || COLORS.bleu) : null;
+    document.body.classList.toggle('infold', !!ac);
+    if (ac) { document.body.style.setProperty('--acc1', ac[0]); document.body.style.setProperty('--acc', ac[1]); }
     $('fab').hidden = U.tab === 'prof' && !U.folder;
     if (U.tab === 'prof' && !U.folder) renderStore();
     loadFolderImgs();
@@ -364,6 +395,7 @@
     var f = FMAP[id];
     if (!f) { U.folder = null; FSTACK = []; return homeView(); }
     var p = pathOf(id), title = p.length > 1 ? '<small>' + esc(p[p.length - 2].name) + ' › </small>' + esc(f.name) : esc(f.emoji + ' ' + f.name);
+    if (f.parent) return subFolderView(f, p, back);
     var h = '<div class="hdr">' + back + '<span class="t">' + title + '</span>' +
       '<button class="ib soft" data-act="fsearch" aria-label="' + esc(tt('Rechercher', 'بحث')) + '">🔍</button>' +
       '<button class="ib soft" data-act="fmenu" data-id="' + id + '" aria-label="' + esc(tt('Options du dossier', 'خيارات المجلد')) + '" style="font-weight:700">⋮</button></div>';
@@ -384,12 +416,49 @@
       var shown = its.filter(function (it) { return U.kind === 'all' || it.kind === U.kind; });
       if (ch.length || !f.parent) h += '<div class="sec"><h2>' + tt('Fichiers', 'الملفات') + '</h2></div>';
       h += '<div class="chips">' + [['all', tt('Tous', 'الكل')], ['pdf', 'PDF'], ['img', tt('Images', 'صور')], ['audio', tt('Audios', 'صوتيات')], ['video', tt('Vidéos', 'فيديو')], ['note', tt('Notes', 'ملاحظات')], ['link', tt('Liens', 'روابط')], ['file', tt('Autres', 'أخرى')]].filter(function (x) { return x[0] === 'all' || c[x[0]]; })
-        .map(function (x) { return '<button class="chip' + (U.kind === x[0] ? ' on' : '') + '" data-act="kind" data-k="' + x[0] + '">' + esc(x[1]) + '<b>' + c[x[0]] + '</b></button>'; }).join('') + '</div>';
+        .map(function (x) { return '<button class="chip' + (U.kind === x[0] ? ' on' : '') + '" data-act="kind" data-k="' + x[0] + '">' + ico(x[0] === 'all' ? 'grid' : x[0], 16) + esc(x[1]) + '<b>' + c[x[0]] + '</b></button>'; }).join('') + '</div>';
       if (shown.length) h += rowsHtml(shown, f.sys === 'fav');
       else h += '<div class="empty"><span class="big">' + esc(f.emoji || '📁') + '</span>' +
         (f.sys === 'fav' ? tt('Aucun favori dans cette matière.', 'لا توجد مفضلة في هذه المادة.') : tt('Ce dossier est vide.<br>Appuyez sur ＋ pour ajouter un fichier.', 'هذا المجلد فارغ.<br>اضغطي على ＋ لإضافة ملف.')) + '</div>';
     }
     return h;
+  }
+
+  /* dossier dans une matière (ex. Cardiologie › Images) : bandeau illustré, filtres, recherche, tri (maquette d'Ib) */
+  var KINDS = [['all', 'Tous', 'الكل'], ['pdf', 'PDF', 'PDF'], ['img', 'Images', 'صور'], ['audio', 'Audios', 'صوتيات'], ['video', 'Vidéos', 'فيديو'], ['note', 'Notes', 'ملاحظات'], ['link', 'Liens', 'روابط'], ['file', 'Autres', 'أخرى']];
+  function subFolderView(f, p, back) {
+    var id = f.id, top = p[0], par = p[p.length - 2];
+    var ch = f.sys === 'fav' ? [] : kids(id), its = itemsIn(id);
+    var c = { all: its.length, pdf: 0, img: 0, audio: 0, video: 0, note: 0, link: 0, file: 0 };
+    its.forEach(function (it) { c[isAudio(it) ? 'audio' : it.kind]++; });
+    if (U.kind !== 'all' && !c[U.kind]) U.kind = 'all';
+    var shown = its.filter(function (it) { return U.kind === 'all' || (isAudio(it) ? 'audio' : it.kind) === U.kind; });
+    var tc = COLORS[top.color] || COLORS.rose, timg = top.img && THUMBS['f_' + top.id];
+    var h = '<div class="fban" style="--tc1:' + tc[0] + ';--tc2:' + tc[1] + '">' +
+      '<span class="dec" style="left:-6px;bottom:44px;font-size:40px;transform:rotate(18deg)">🌿</span><span class="dec" style="right:-4px;bottom:50px;font-size:40px;transform:scaleX(-1) rotate(10deg)">🌿</span>' +
+      '<span class="dec" style="left:26%;top:52px;font-size:13px">💗</span><span class="dec" style="right:30%;top:96px;font-size:15px">💗</span><span class="dec" style="right:42%;top:16px;font-size:11px">💗</span>' +
+      '<div class="frow">' + back + '<span style="flex:1"></span>' +
+      '<button class="ib soft rnd" data-act="fsFocus" aria-label="' + esc(tt('Rechercher', 'بحث')) + '">' + ico('search', 22) + '</button>' +
+      '<button class="ib soft rnd" data-act="fmenu" data-id="' + id + '" aria-label="' + esc(tt('Options du dossier', 'خيارات المجلد')) + '">' + ico('dots', 22, 'currentColor') + '</button></div>' +
+      '<div class="ftitle"><span class="art" data-fimg="' + top.id + '">' + (timg ? '<img src="' + timg + '" alt="">' : esc(top.emoji || '📁')) + '</span>' +
+      '<span class="tt"><span class="l1">' + esc(par.emoji || '') + ' ' + esc(par.name) + '</span><span class="l2"><span class="flip">›</span> ' + esc(f.name) + '</span></span></div>' +
+      '<div class="chips fchips">' + KINDS.filter(function (x) { return x[0] === 'all' || c[x[0]] || x[0] === U.kind; }).map(function (x) {
+        return '<button class="chip' + (U.kind === x[0] ? ' on' : '') + '" data-act="kind" data-k="' + x[0] + '">' + ico(x[0] === 'all' ? 'grid' : x[0], 19) + esc(tt(x[1], x[2])) + '<b>' + c[x[0]] + '</b></button>';
+      }).join('') + '</div></div>';
+    h += '<div class="fpanel"><div class="srow"><label class="search s2">' + ico('search', 20) + '<input id="fq" type="search" autocomplete="off" value="' + esc(U.fq) + '" placeholder="' + esc(tt('Rechercher dans ce dossier…', 'ابحثي في هذا المجلد…')) + '"></label>' +
+      '<button class="ib soft rnd sortb" data-act="sortSheet" aria-label="' + esc(tt('Trier', 'ترتيب')) + '">' + ico('sliders', 22) + '</button></div>';
+    if (U.fq.trim()) return h + '<div id="results">' + searchResults(U.fq, id) + '</div></div>';
+    if (ch.length) h += '<div class="fgrid" style="margin-bottom:12px">' + ch.map(tile).join('') + '</div>';
+    if (shown.length) h += rowsHtml(shown, f.sys === 'fav');
+    else if (!ch.length) h += '<div class="empty"><span class="big">' + esc(f.emoji || '📁') + '</span>' +
+      (f.sys === 'fav' ? tt('Aucun favori dans cette matière.', 'لا توجد مفضلة في هذه المادة.') : tt('Ce dossier est vide.<br>Appuyez sur ＋ pour ajouter un fichier.', 'هذا المجلد فارغ.<br>اضغطي على ＋ لإضافة ملف.')) + '</div>';
+    return h + '</div>';
+  }
+  function sortSheet() {
+    var o = [['new', tt('Plus récents d\'abord', 'الأحدث أولًا')], ['old', tt('Plus anciens d\'abord', 'الأقدم أولًا')], ['az', tt('Nom (A → Z)', 'الاسم (أ → ي)')], ['size', tt('Taille (plus gros d\'abord)', 'الحجم (الأكبر أولًا)')]];
+    sheet('<h2>' + tt('Trier les fichiers', 'ترتيب الملفات') + '</h2><div class="opts">' + o.map(function (x) {
+      return '<button class="opt' + (SET.sort === x[0] ? ' on' : '') + '" data-act="setSort" data-s="' + x[0] + '"><span class="e">' + (SET.sort === x[0] ? '✓' : '') + '</span><span>' + x[1] + '</span></button>';
+    }).join('') + '</div>');
   }
 
   /* ---------- aperçus ---------- */
@@ -1532,6 +1601,10 @@
     else if (a === 'bkShare') bkShare();
     else if (a === 'rsOpen') { $('zipIn').value = ''; $('zipIn').click(); }
     else if (a === 'rsGo') doRestore();
+    else if (a === 'favQ') { var fq0 = find(id); if (fq0) updItem(id, function (n) { n.fav = !n.fav; }, !fq0.fav ? tt('Ajouté aux favoris ⭐', 'أضيف إلى المفضلة ⭐') : tt('Retiré des favoris', 'أزيل من المفضلة')); }
+    else if (a === 'sortSheet') sortSheet();
+    else if (a === 'setSort') { SET.sort = el.getAttribute('data-s'); saveSet(); closeSheet(); render(); }
+    else if (a === 'fsFocus') { var fqi = $('fq'); if (fqi) { fqi.focus(); fqi.scrollIntoView({ block: 'center' }); } }
     else if (a === 'setLang') { SET.lang = el.getAttribute('data-l'); saveSet(); applyLang(); render(); }
   });
   $('fileIn').addEventListener('change', function () { var fs = Array.prototype.slice.call(this.files || []); if (fs.length) addSheet(fs); });
