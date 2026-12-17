@@ -26,7 +26,8 @@
 
 ## Avancement
 - Fait : fichiers PDF/images/autres + visionneuse ; phase 1 du design (matières, dossiers imbriqués, couleur/icône/image de dossier, déplacer, favoris, recherche globale, onglets, profil).
-- À faire (plan validé avec Ib) : 2) récents + visionneuse comme la maquette (barre de pages en bas) ; 3) notes écrites (post-it, cases à cocher) + liens ; 4) audio (enregistrer, lecteur ±15 s) ; 5) vidéos ; 6) sauvegarde/export.
+- Fait (phase 2) : « Ouverts récemment » (`op`), reprise à la dernière page d'un PDF (`pg`), visionneuse comme la maquette (pages ‹ n/N › + zoom en bas, ⬇ et ⋮ en haut).
+- À faire : 3) notes écrites (post-it, cases à cocher) + liens ; 4) audio (enregistrer, lecteur ±15 s) ; 5) vidéos ; 6) sauvegarde/export.
 
 ## Tester honnêtement
 - `python3 -m http.server`, Playwright + Chromium (360×640). Tout est testé **sur ordinateur seulement**, jamais sur le téléphone d'Ib : le dire. Incertain sur téléphone : bouton retour Android, partage, gros fichiers.
