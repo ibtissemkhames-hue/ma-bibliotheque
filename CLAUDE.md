@@ -32,7 +32,8 @@
 - Fait (phase 5) : vidéos `kind:'video'` (aperçu = image à 1 s, lecteur = `openAudio` avec <video>, plein écran) ; liens YouTube lus dans l'app (`openYt`, youtube-nocookie) + bouton « Ouvrir dans YouTube » ; « Mes vidéos » = vidéos + liens YouTube ; ajout dans une matière → sous-dossier selon le type.
 - Fait (phase 6) : sauvegarde `.zip` sans compression (écrit/lu par `makeZip/readZip`, sans bibliothèque) : `bibliotheque.json` {app:'ma-bibliotheque', v:1, folders, items} + `fichiers/<id>` + `dossiers/<id>.jpg`. Tout ou une matière ; limite 4 Go (pas de zip64). Restaurer = AJOUTER seulement (ids déjà présents ignorés, dossiers de même nom/parent/sys fusionnés, champs en liste blanche `ITEM_FIELDS/FOLDER_FIELDS` : y ajouter tout nouveau champ !). Rappel sur l'accueil si pas de sauvegarde depuis 14 jours (`SET.lastBackup`).
 - Fait (phase 7) : écran de sous-dossier comme la maquette (`subFolderView` : bannière aux couleurs de la matière, titre 2 lignes, puces avec icônes SVG `ico()`, recherche « dans ce dossier » `#fq` + tri `SET.sort` new/old/az/size via `sortSheet/setSort`) ; lignes `.row.r2` (bande de couleur, grande miniature, pastille du type, étoile `favQ`, ⋮) ; bouton + à la couleur du dossier (`body.infold`).
-- À faire / idées : image dans une note ; synchronisation en ligne (non demandée).
+- Fait (phase 8) : images dans une note : `note.imgs = [clés]`, chaque image dans la table `blobs` sous sa clé `ni_…` (réduite à 2000 px si > 1,5 Mo). Retirer = toast « Annuler », effacement réel à l’enregistrement ; suppression de la note / du dossier, sauvegarde (`fichiers/ni_…`), restauration et partage gèrent ces images (`noteImgs()`).
+- À faire / idées : synchronisation en ligne (non demandée).
 
 ## Tester honnêtement
 - `python3 -m http.server`, Playwright + Chromium (360×640). Tout est testé **sur ordinateur seulement**, jamais sur le téléphone d'Ib : le dire. Incertain sur téléphone : bouton retour Android, partage, gros fichiers.

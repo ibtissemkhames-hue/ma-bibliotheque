@@ -218,7 +218,7 @@
     else inner = kindEmoji(it.kind);
     var where = '', info;
     if (showPath) { var p = pathOf(it.folder); where = p.map(function (x) { return x.name; }).join(' › ') + ' · '; }
-    if (it.kind === 'note') { var ck = it.checks || []; info = (ck.length ? ck.filter(function (c) { return c.d; }).length + '/' + ck.length + ' ✓ • ' : '') + fmtDate(it.up || it.at); }
+    if (it.kind === 'note') { var ck = it.checks || []; info = (ck.length ? ck.filter(function (c) { return c.d; }).length + '/' + ck.length + ' ✓ • ' : '') + ((it.imgs || []).length ? '🖼️ ' + it.imgs.length + ' • ' : '') + fmtDate(it.up || it.at); }
     else if (it.kind === 'link') info = hostOf(it.url) + ' • ' + fmtDate(it.at);
     else if (isAudio(it) || it.kind === 'video') info = (it.dur ? fmtDur(it.dur) + ' • ' : '') + fmtSize(it.size) + ' • ' + fmtDate(it.at);
     else info = fmtSize(it.size) + ' • ' + fmtDate(it.at);
@@ -489,14 +489,14 @@
     });
   }
   function canvasToBlob(cv, q) { return new Promise(function (ok) { cv.toBlob(function (b) { ok(b); }, 'image/jpeg', q || 0.75); }); }
-  function imgThumb(blob, W) {
+  function imgThumb(blob, W, q) {
     return new Promise(function (ok) {
       var url = URL.createObjectURL(blob), im = new Image();
       im.onload = function () {
         var r = Math.min(1, W / Math.max(im.naturalWidth, im.naturalHeight)), cv = document.createElement('canvas');
         cv.width = Math.max(1, Math.round(im.naturalWidth * r)); cv.height = Math.max(1, Math.round(im.naturalHeight * r));
         cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
-        URL.revokeObjectURL(url); canvasToBlob(cv).then(ok);
+        URL.revokeObjectURL(url); canvasToBlob(cv, q).then(ok);
       };
       im.onerror = function () { URL.revokeObjectURL(url); ok(null); };
       im.src = url;
@@ -730,11 +730,12 @@
     its.forEach(function (it) {
       reads.push(getBlob('blobs', it.id).then(function (b) { keep.blobs[it.id] = b; }));
       reads.push(getBlob('thumbs', it.id).then(function (b) { keep.thumbs[it.id] = b; }));
+      noteImgs(it).forEach(function (k) { reads.push(getBlob('blobs', k).then(function (b) { keep.blobs[k] = b; })); });
     });
     fs.forEach(function (x) { if (x.img) reads.push(getBlob('thumbs', 'f_' + x.id).then(function (b) { keep.thumbs['f_' + x.id] = b; })); });
     Promise.all(reads).then(function () {
       return tx(['items', 'blobs', 'thumbs', 'folders'], 'readwrite', function (t) {
-        its.forEach(function (it) { t.objectStore('items').delete(it.id); t.objectStore('blobs').delete(it.id); t.objectStore('thumbs').delete(it.id); });
+        its.forEach(function (it) { t.objectStore('items').delete(it.id); t.objectStore('blobs').delete(it.id); t.objectStore('thumbs').delete(it.id); noteImgs(it).forEach(function (k) { t.objectStore('blobs').delete(k); }); });
         fs.forEach(function (x) { t.objectStore('folders').delete(x.id); t.objectStore('thumbs').delete('f_' + x.id); });
       });
     }).then(function () {
@@ -744,7 +745,7 @@
       toast(tt('Dossier supprimé', 'تم حذف المجلد'), function () {
         tx(['items', 'blobs', 'thumbs', 'folders'], 'readwrite', function (t) {
           keep.fs.forEach(function (x) { t.objectStore('folders').put(x); });
-          keep.its.forEach(function (it) { t.objectStore('items').put(it); if (keep.blobs[it.id]) t.objectStore('blobs').put(keep.blobs[it.id], it.id); });
+          keep.its.forEach(function (it) { t.objectStore('items').put(it); if (keep.blobs[it.id]) t.objectStore('blobs').put(keep.blobs[it.id], it.id); noteImgs(it).forEach(function (k) { if (keep.blobs[k]) t.objectStore('blobs').put(keep.blobs[k], k); }); });
           Object.keys(keep.thumbs).forEach(function (k) { if (keep.thumbs[k]) t.objectStore('thumbs').put(keep.thumbs[k], k); });
         }).then(refresh).then(function () { toast(tt('Restauré ✓', 'تمت الاستعادة ✓')); });
       });
@@ -795,11 +796,12 @@
   function openNote(id, folder, text) {
     var it = id ? find(id) : null;
     if (it) markOpened(it);
-    NE = it ? { id: it.id, folder: it.folder, title: it.title || '', text: it.text || '', checks: (it.checks || []).map(function (c) { return { t: c.t, d: !!c.d }; }), color: it.color || 'jaune', dirty: false }
-      : { id: null, folder: folder, title: '', text: text || '', checks: [], color: 'jaune', dirty: !!text };
+    NE = it ? { id: it.id, folder: it.folder, title: it.title || '', text: it.text || '', checks: (it.checks || []).map(function (c) { return { t: c.t, d: !!c.d }; }), color: it.color || 'jaune', imgs: noteImgs(it).map(function (k) { return { k: k, url: '' }; }), rm: [], dirty: false }
+      : { id: null, folder: folder, title: '', text: text || '', checks: [], color: 'jaune', imgs: [], rm: [], dirty: !!text };
     $('viewer').innerHTML = '<div class="vw ne" id="ne"></div>';
     pushLayer(closeNote);
     drawNote();
+    loadNImgs();
     if (!it && !text) setTimeout(function () { var t = $('neTitle'); if (t) t.focus(); }, 50);
   }
   function drawNote(focusIdx) {
@@ -818,7 +820,9 @@
         return '<div class="ck' + (c.d ? ' d' : '') + '"><button class="box" data-act="nCheck" data-i="' + i + '" aria-label="✓">' + (c.d ? '✓' : '') + '</button>' +
           '<input data-ck="' + i + '" value="' + esc(c.t) + '" placeholder="' + esc(tt('Élément…', 'عنصر…')) + '"><button class="x" data-act="nDelCk" data-i="' + i + '" aria-label="' + esc(tt('Retirer', 'إزالة')) + '">✕</button></div>';
       }).join('') + '</div>' +
+      '<div class="nimgs" id="nImgs">' + nImgsHtml() + '</div>' +
       '<button class="addck" data-act="nAddCk">☐ ＋ ' + tt('Ajouter une case à cocher', 'إضافة خانة ✓') + '</button>' +
+      '<button class="addck" data-act="nAddImg">🖼️ ＋ ' + tt('Ajouter une image', 'إضافة صورة') + '</button>' +
       (e.checks.length ? '<div class="prog">' + done + ' / ' + e.checks.length + ' ✓</div>' : '') +
       '<span class="heart">♡</span></div>' +
       '<div class="ncols">' + Object.keys(NCOL).map(function (k) { return '<button data-act="nColor" data-c="' + k + '" class="' + (e.color === k ? 'on' : '') + '" style="background:' + NCOL[k] + '" aria-label="' + k + '"></button>'; }).join('') + '</div>' +
@@ -828,7 +832,57 @@
     if (focusIdx != null) { var el = document.querySelector('[data-ck="' + focusIdx + '"]'); if (el) el.focus(); }
   }
   function grow(t) { if (!t) return; t.style.height = 'auto'; t.style.height = Math.max(70, t.scrollHeight + 2) + 'px'; }
-  function noteEmpty(e) { return !e.title.trim() && !e.text.trim() && !e.checks.some(function (c) { return c.t.trim(); }); }
+  function noteEmpty(e) { return !e.title.trim() && !e.text.trim() && !e.checks.some(function (c) { return c.t.trim(); }) && !(e.imgs || []).length; }
+  /* ---------- images dans une note ----------
+     note.imgs = [clé, …] ; chaque image est rangée dans la table blobs sous sa propre clé (« ni_… »).
+     Une image retirée n'est effacée qu'à l'enregistrement de la note (bouton « Annuler » avant). */
+  function noteImgs(it) { return it && it.kind === 'note' && Array.isArray(it.imgs) ? it.imgs.filter(function (k) { return typeof k === 'string' && k; }) : []; }
+  function nImgsHtml() {
+    var e = NE; if (!e || !e.imgs.length) return '';
+    return e.imgs.map(function (m, i) {
+      return '<div class="nim"><button class="v" data-act="nImgView" data-i="' + i + '" aria-label="' + esc(tt('Voir l\'image', 'عرض الصورة')) + '">' + (m.url ? '<img src="' + m.url + '" alt="">' : (m.miss ? '⚠️' : '…')) + '</button>' +
+        '<button class="x" data-act="nImgDel" data-i="' + i + '" aria-label="' + esc(tt('Retirer l\'image', 'إزالة الصورة')) + '">✕</button></div>';
+    }).join('');
+  }
+  function drawNImgs() { var el = $('nImgs'); if (el) el.innerHTML = nImgsHtml(); }
+  function loadNImgs() {
+    var e = NE; if (!e) return;
+    e.imgs.forEach(function (m) {
+      if (m.url || m.blob) return;
+      getBlob('blobs', m.k).then(function (b) { if (NE !== e) return; if (b) { m.blob = b; m.url = URL.createObjectURL(b); } else m.miss = true; drawNImgs(); }).catch(function () { });
+    });
+  }
+  function freeNImgs(e) { (e && e.imgs || []).forEach(function (m) { if (m.url) { try { URL.revokeObjectURL(m.url); } catch (x) { } } }); }
+  function addNImgs(files) {
+    var e = NE; if (!e) return;
+    var list = files.filter(function (f) { return /^image\//.test(f.type || '') || /\.(jpe?g|png|webp|gif|heic)$/i.test(f.name || ''); });
+    if (!list.length) { toast(tt('Choisissez une image', 'اختاري صورة')); return; }
+    var chain = Promise.resolve();
+    list.forEach(function (f) {
+      chain = chain.then(function () {
+        /* une grande photo est réduite (2000 px) pour ne pas remplir le téléphone */
+        return (f.size > 1500000 ? imgThumb(f, 2000, 0.88) : Promise.resolve(f)).then(function (b) {
+          if (NE !== e) return;
+          if (!b) { toast(tt('Image illisible', 'تعذّرت قراءة الصورة')); return; }
+          e.imgs.push({ k: 'ni_' + uid(), blob: b, url: URL.createObjectURL(b), nw: true }); e.dirty = true; drawNImgs();
+        });
+      });
+    });
+    chain.then(function () { var el = $('nImgs'); if (el && el.lastChild && el.lastChild.scrollIntoView) el.lastChild.scrollIntoView({ block: 'nearest' }); });
+  }
+  function delNImg(i) {
+    var e = NE; if (!e || !e.imgs[i]) return;
+    var m = e.imgs.splice(i, 1)[0]; e.dirty = true; drawNImgs();
+    toast(tt('Image retirée', 'تمت إزالة الصورة'), function () { if (NE !== e) return; e.imgs.splice(Math.min(i, e.imgs.length), 0, m); drawNImgs(); });
+  }
+  var NIV = null;
+  function viewNImg(i) {
+    var m = NE && NE.imgs[i]; if (!m || !m.url) return;
+    var d = document.createElement('div'); d.className = 'nimv'; d.id = 'nimv';
+    d.innerHTML = '<button class="ib cl" data-act="nImgClose" aria-label="' + esc(tt('Fermer', 'إغلاق')) + '">✕</button><div class="sc"><img src="' + m.url + '" alt="" data-act="nImgZoom"></div>';
+    document.body.appendChild(d); NIV = d;
+    pushLayer(function () { if (NIV && NIV.parentNode) NIV.parentNode.removeChild(NIV); NIV = null; });
+  }
   function saveNote(e) {
     var old = e.id ? find(e.id) : null, now = Date.now();
     var n = {}; if (old) for (var k in old) n[k] = old[k];
@@ -837,11 +891,19 @@
     n.text = e.text; n.checks = e.checks.filter(function (c) { return c.t.trim(); }).map(function (c) { return { t: c.t.trim(), d: !!c.d }; });
     n.size = 0; n.name = ''; n.type = ''; if (!old) { n.at = now; n.fav = false; n.subj = ''; }
     n.up = now; n.op = now;
+    n.imgs = (e.imgs || []).map(function (m) { return m.k; });
+    var keep = {}; n.imgs.forEach(function (k) { keep[k] = 1; });
+    var gone = noteImgs(old).filter(function (k) { return !keep[k]; });
     SET.last = e.folder; saveSet();
-    return putRecs('items', [n]);
+    return tx(['items', 'blobs'], 'readwrite', function (t) {
+      t.objectStore('items').put(n);
+      (e.imgs || []).forEach(function (m) { if (m.nw && m.blob) t.objectStore('blobs').put(m.blob, m.k); });
+      gone.forEach(function (k) { t.objectStore('blobs').delete(k); });
+    });
   }
   function closeNote() {
     var e = NE; NE = null; $('viewer').innerHTML = '';
+    setTimeout(function () { freeNImgs(e); }, 1000);
     if (e && !e.deleted && e.dirty && !(noteEmpty(e) && !e.id)) {
       saveNote(e).then(refresh).then(function () { toast(tt('Note enregistrée ✓', 'تم حفظ الملاحظة ✓')); }).catch(function () { toast(tt('Erreur d\'enregistrement', 'خطأ في الحفظ')); });
     } else render();
@@ -1133,7 +1195,7 @@
        fichiers/<id>      le fichier de chaque élément (PDF, image, audio, vidéo…)
        dossiers/<id>.jpg  l'image personnalisée d'un dossier
      Restaurer AJOUTE ce qui manque : rien n'est supprimé ni remplacé. Les dossiers de même nom au même endroit sont fusionnés. */
-  var ITEM_FIELDS = ['id', 'kind', 'title', 'name', 'type', 'size', 'folder', 'fav', 'subj', 'at', 'op', 'pg', 'dur', 'pos', 'memo', 'text', 'checks', 'color', 'up', 'url'];
+  var ITEM_FIELDS = ['id', 'kind', 'title', 'name', 'type', 'size', 'folder', 'fav', 'subj', 'at', 'op', 'pg', 'dur', 'pos', 'memo', 'text', 'checks', 'color', 'up', 'url', 'imgs'];
   var FOLDER_FIELDS = ['id', 'parent', 'name', 'emoji', 'color', 'img', 'sys', 'order', 'at'];
   function pick(o, fields) { var n = {}; fields.forEach(function (k) { if (o[k] !== undefined) n[k] = o[k]; }); return n; }
   var CRCT = (function () { var t = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -1231,7 +1293,9 @@
     entries.push({ name: 'bibliotheque.json', blob: new Blob([JSON.stringify(meta)], { type: 'application/json' }) });
     var reads = its.filter(function (it) { return !isDoc(it); }).map(function (it) {
       return getBlob('blobs', it.id).then(function (b) { if (b) entries.push({ name: 'fichiers/' + it.id, blob: b }); else miss++; });
-    }).concat(fs.filter(function (f) { return f.img; }).map(function (f) {
+    }).concat([].concat.apply([], its.map(function (it) {
+      return noteImgs(it).map(function (k) { return getBlob('blobs', k).then(function (b) { if (b) entries.push({ name: 'fichiers/' + k, blob: b }); }); });
+    }))).concat(fs.filter(function (f) { return f.img; }).map(function (f) {
       return getBlob('thumbs', 'f_' + f.id).then(function (b) { if (b) entries.push({ name: 'dossiers/' + f.id + '.jpg', blob: b }); });
     }));
     Promise.all(reads).then(function () {
@@ -1311,7 +1375,11 @@
         var b = zip['fichiers/' + it.id];
         if (!isDoc(it) && !b) { fail++; return; }
         /* le fichier est recopié dans la base du téléphone */
-        var p = putItem(it, b ? new Blob([b], { type: it.type || '' }) : null, null);
+        if (it.kind === 'note') { it.imgs = noteImgs(it).filter(function (k) { return /^ni_[a-z0-9]+$/.test(k) && zip['fichiers/' + k]; }); if (!it.imgs.length) delete it.imgs; } else delete it.imgs;
+        var p = putItem(it, b ? new Blob([b], { type: it.type || '' }) : null, null).then(function () {
+          var ks = it.imgs || []; if (!ks.length) return;
+          return tx(['blobs'], 'readwrite', function (t) { ks.forEach(function (k) { t.objectStore('blobs').put(new Blob([zip['fichiers/' + k]], { type: 'image/jpeg' }), k); }); });
+        });
         return p.then(function () { n++; setProg(n / its.length, n + ' / ' + its.length); }).catch(function () { fail++; });
       });
     });
@@ -1357,14 +1425,15 @@
     if (VIEW && VIEW.it.id === id) { SKIPPOP++; LAYERS.pop(); closeViewer(); try { history.back(); } catch (e) { SKIPPOP--; } }
     if (AUD && AUD.it.id === id) { SKIPPOP++; LAYERS.pop(); closeAudio(); try { history.back(); } catch (e) { SKIPPOP--; } }
     if (NE && NE.id === id) { NE.deleted = true; SKIPPOP++; LAYERS.pop(); closeNote(); try { history.back(); } catch (e) { SKIPPOP--; } }
-    Promise.all([getBlob('blobs', id), getBlob('thumbs', id)]).then(function (r) {
+    var nk = noteImgs(it), nb = {};
+    Promise.all([getBlob('blobs', id), getBlob('thumbs', id)].concat(nk.map(function (k) { return getBlob('blobs', k).then(function (b) { nb[k] = b; }); }))).then(function (r) {
       var keep = { it: it, blob: r[0], thumb: r[1] };
-      return tx(['items', 'blobs', 'thumbs'], 'readwrite', function (t) { t.objectStore('items').delete(id); t.objectStore('blobs').delete(id); t.objectStore('thumbs').delete(id); }).then(function () {
+      return tx(['items', 'blobs', 'thumbs'], 'readwrite', function (t) { t.objectStore('items').delete(id); t.objectStore('blobs').delete(id); t.objectStore('thumbs').delete(id); nk.forEach(function (k) { t.objectStore('blobs').delete(k); }); }).then(function () {
         if (THUMBS[id]) { try { URL.revokeObjectURL(THUMBS[id]); } catch (e) { } }
         delete THUMBS[id];
         return refresh();
       }).then(function () {
-        toast(tt('Supprimé', 'تم الحذف'), function () { putItem(keep.it, keep.blob, keep.thumb).then(refresh).then(function () { toast(tt('Restauré ✓', 'تمت الاستعادة ✓')); }); });
+        toast(tt('Supprimé', 'تم الحذف'), function () { putItem(keep.it, keep.blob, keep.thumb).then(function () { return nk.length ? tx(['blobs'], 'readwrite', function (t) { nk.forEach(function (k) { if (nb[k]) t.objectStore('blobs').put(nb[k], k); }); }) : null; }).then(refresh).then(function () { toast(tt('Restauré ✓', 'تمت الاستعادة ✓')); }); });
       });
     }).catch(function () { toast(tt('Erreur de suppression', 'خطأ في الحذف')); });
   }
@@ -1385,6 +1454,16 @@
   function share(it) {
     if (isDoc(it)) {
       var txt = it.kind === 'link' ? it.url : [it.title, it.text || ''].concat((it.checks || []).map(function (c) { return (c.d ? '☑ ' : '☐ ') + c.t; })).join('\n');
+      var nk = noteImgs(it);
+      if (nk.length && navigator.share && navigator.canShare) {
+        Promise.all(nk.map(function (k) { return getBlob('blobs', k); })).then(function (bs) {
+          var fs = []; bs.forEach(function (b, i) { if (b) { try { fs.push(new File([b], (it.title || 'note').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 40) + '-' + (i + 1) + '.jpg', { type: b.type || 'image/jpeg' })); } catch (x) { } } });
+          var data = { title: it.title, text: txt, files: fs };
+          if (fs.length && navigator.canShare(data)) return navigator.share(data);
+          return navigator.share({ title: it.title, text: txt });
+        }).catch(function () { });
+        return;
+      }
       if (navigator.share) navigator.share(it.kind === 'link' ? { title: it.title, url: it.url } : { title: it.title, text: txt }).catch(function () { });
       else if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { toast(tt('Copié ✓', 'تم النسخ ✓')); });
       return;
@@ -1583,6 +1662,11 @@
     else if (a === 'edit') { var ie = find(id); closeSheet(); if (ie && ie.kind === 'note') { if (!(NE && NE.id === id)) setTimeout(function () { openNote(id); }, 30); } else if (ie) setTimeout(function () { linkSheet(id); }, 30); }
     else if (a === 'noteOk') { if (NE) popLayer(false); }
     else if (a === 'nCheck') { var ci = +el.getAttribute('data-i'); NE.checks[ci].d = !NE.checks[ci].d; NE.dirty = true; drawNote(); }
+    else if (a === 'nAddImg') { if (NE) { $('nImgIn').value = ''; $('nImgIn').click(); } }
+    else if (a === 'nImgDel') delNImg(+el.getAttribute('data-i'));
+    else if (a === 'nImgView') viewNImg(+el.getAttribute('data-i'));
+    else if (a === 'nImgClose') { if (NIV) popLayer(false); }
+    else if (a === 'nImgZoom') el.classList.toggle('z');
     else if (a === 'nAddCk') { NE.checks.push({ t: '', d: false }); drawNote(NE.checks.length - 1); }
     else if (a === 'nDelCk') {
       var di = +el.getAttribute('data-i'), gone = NE.checks.splice(di, 1)[0], ne0 = NE; NE.dirty = true; drawNote();
@@ -1608,6 +1692,7 @@
     else if (a === 'setLang') { SET.lang = el.getAttribute('data-l'); saveSet(); applyLang(); render(); }
   });
   $('fileIn').addEventListener('change', function () { var fs = Array.prototype.slice.call(this.files || []); if (fs.length) addSheet(fs); });
+  $('nImgIn').addEventListener('change', function () { var fs = Array.prototype.slice.call(this.files || []); if (fs.length) addNImgs(fs); });
   $('zipIn').addEventListener('change', function () { var f = this.files && this.files[0]; if (f) restoreFile(f); });
   $('imgIn').addEventListener('change', function () {
     var f = this.files && this.files[0]; if (!f || !FEDIT) return;
