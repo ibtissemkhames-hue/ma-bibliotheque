@@ -5,19 +5,20 @@
      folders = dossiers {id, parent (null = matière), name, emoji, color, img (0/1), sys ('' ou 'images','resumes','cours','audios','examens','liens','videos','notes','fav'), order, at}
      blobs   = le fichier lui-même (clé = id de l'item)
      thumbs  = petites images d'aperçu (clé = id de l'item, ou 'f_'+id du dossier pour l'image d'un dossier)
-   Réglages : localStorage « bib_set » {lang, name, seeded, last}.
+   Réglages : localStorage « bib_set » {lang, name, seeded, last, lastBackup}.
    Anciennes données (version 1, sans dossiers) : chaque fichier est rangé automatiquement dans la matière écrite dans « subj ». */
 (function () {
   'use strict';
 
   /* ---------- réglages et traduction ---------- */
-  var SET = { lang: 'fr', name: '', seeded: 0, last: '' };
+  var SET = { lang: 'fr', name: '', seeded: 0, last: '', lastBackup: 0 };
   try {
     var s0 = JSON.parse(localStorage.getItem('bib_set') || '{}') || {};
     if (s0.lang === 'fr' || s0.lang === 'ar') SET.lang = s0.lang;
     if (typeof s0.name === 'string') SET.name = s0.name.slice(0, 40);
     if (s0.seeded) SET.seeded = 1;
     if (typeof s0.last === 'string') SET.last = s0.last;
+    if (typeof s0.lastBackup === 'number') SET.lastBackup = s0.lastBackup;
   } catch (e) { }
   function saveSet() { try { localStorage.setItem('bib_set', JSON.stringify(SET)); } catch (e) { } }
   function tt(fr, ar) { return SET.lang === 'ar' ? ar : fr; }
@@ -268,6 +269,7 @@
       '<label class="search"><span>🔍</span><input id="q" type="search" autocomplete="off" value="' + esc(U.q) + '" placeholder="' + esc(tt('Rechercher un fichier…', 'ابحثي عن ملف…')) + '"></label>';
     if (U.q.trim()) return h + '<div id="results">' + searchResults(U.q, null) + '</div>';
     var subs = subjectsList();
+    if (ITEMS.length >= 3 && Date.now() - (SET.lastBackup || 0) > 14 * 864e5) h += '<button class="bkrem" data-act="tab" data-t="prof">💾 ' + (SET.lastBackup ? tt('Dernière sauvegarde il y a plus de 2 semaines. Sauvegarder ?', 'آخر نسخة منذ أكثر من أسبوعين. حفظ نسخة؟') : tt('Pensez à sauvegarder votre bibliothèque', 'لا تنسي حفظ نسخة من مكتبتك')) + ' <span>›</span></button>';
     h += '<div class="sec"><h2>' + tt('Mes matières', 'موادي') + '</h2><button data-act="tab" data-t="etudes">' + tt('Voir tout', 'عرض الكل') + '</button></div>' +
       '<div class="fgrid">' + subs.slice(0, 5).map(tile).join('') + addTile(tt('Ajouter une matière', 'إضافة مادة')) + '</div>' +
       '<div class="sec"><h2>' + tt('Raccourcis', 'اختصارات') + '</h2></div>' +
@@ -329,7 +331,11 @@
       '<div class="card"><h3>' + tt('Mon prénom', 'اسمي') + '</h3><input type="text" id="pName" maxlength="40" value="' + esc(SET.name) + '" placeholder="' + esc(tt('ex. Ibtissem', 'مثال: Ibtissem')) + '"></div>' +
       '<div class="card"><h3>' + tt('Langue', 'اللغة') + '</h3><div class="seg"><button class="' + (SET.lang === 'fr' ? 'on' : '') + '" data-act="setLang" data-l="fr">Français</button><button class="' + (SET.lang === 'ar' ? 'on' : '') + '" data-act="setLang" data-l="ar">العربية</button></div></div>' +
       '<div class="card"><h3>' + tt('Espace utilisé', 'المساحة المستعملة') + '</h3><div class="store" id="store"></div></div>' +
-      '<div class="card" style="font-size:12.5px;color:var(--muted);line-height:1.6">🔒 ' + tt('Vos fichiers sont enregistrés uniquement dans ce téléphone (pas sur Internet). Si vous effacez les données du navigateur, ils seront perdus. Une sauvegarde sera ajoutée bientôt.', 'ملفاتك محفوظة في هذا الهاتف فقط (ليست على الإنترنت). إذا مسحتِ بيانات المتصفح ستضيع. سنضيف نسخة احتياطية قريبًا.') + '</div>';
+      '<div class="card"><h3>💾 ' + tt('Sauvegarde', 'النسخة الاحتياطية') + '</h3>' +
+      '<p style="font-size:12.5px;color:var(--muted);line-height:1.6;margin:0 0 10px">🔒 ' + tt('Vos fichiers sont uniquement dans ce téléphone. Faites une sauvegarde régulièrement et gardez-la dans Google Drive.', 'ملفاتك في هذا الهاتف فقط. احفظي نسخة بانتظام وضعيها في Google Drive.') + '<br>' +
+      tt('Dernière sauvegarde : ', 'آخر نسخة: ') + '<b>' + (SET.lastBackup ? esc(fmtDate(SET.lastBackup)) : tt('jamais', 'لم تُحفظ بعد')) + '</b></p>' +
+      '<div class="btns" style="margin-top:0"><button class="b pr full" data-act="bkOpen">💾 ' + tt('Sauvegarder ma bibliothèque', 'حفظ نسخة من مكتبتي') + '</button>' +
+      '<button class="b sec full" data-act="rsOpen">📥 ' + tt('Restaurer une sauvegarde', 'استرجاع نسخة') + '</button></div></div>';
   }
   function renderStore() {
     var el = $('store'); if (!el) return;
@@ -1052,6 +1058,199 @@
     render();
   }
 
+  /* ---------- sauvegarde et restauration ----------
+     Format : un fichier .zip (sans compression) contenant
+       bibliotheque.json  {app:'ma-bibliotheque', v:1, date, folders:[…], items:[…]}
+       fichiers/<id>      le fichier de chaque élément (PDF, image, audio, vidéo…)
+       dossiers/<id>.jpg  l'image personnalisée d'un dossier
+     Restaurer AJOUTE ce qui manque : rien n'est supprimé ni remplacé. Les dossiers de même nom au même endroit sont fusionnés. */
+  var ITEM_FIELDS = ['id', 'kind', 'title', 'name', 'type', 'size', 'folder', 'fav', 'subj', 'at', 'op', 'pg', 'dur', 'pos', 'memo', 'text', 'checks', 'color', 'up', 'url'];
+  var FOLDER_FIELDS = ['id', 'parent', 'name', 'emoji', 'color', 'img', 'sys', 'order', 'at'];
+  function pick(o, fields) { var n = {}; fields.forEach(function (k) { if (o[k] !== undefined) n[k] = o[k]; }); return n; }
+  var CRCT = (function () { var t = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crcBlob(b) {
+    var CH = 4 * 1048576, c = 0xFFFFFFFF, o = 0;
+    function step() {
+      if (o >= b.size) return Promise.resolve((c ^ 0xFFFFFFFF) >>> 0);
+      return b.slice(o, o + CH).arrayBuffer().then(function (buf) {
+        var u = new Uint8Array(buf); for (var i = 0; i < u.length; i++) c = CRCT[(c ^ u[i]) & 255] ^ (c >>> 8);
+        o += CH; return step();
+      });
+    }
+    return step();
+  }
+  function u8(n) { var b = new Uint8Array(n); return { b: b, v: new DataView(b.buffer) }; }
+  function dosTime(d) { return { t: (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), d: ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate() }; }
+  /* fabrique un zip à partir de [{name, blob}] ; onProg(0..1) */
+  function makeZip(entries, onProg) {
+    var enc = new TextEncoder(), parts = [], cd = [], off = 0, tot = 0, done = 0, dt = dosTime(new Date());
+    entries.forEach(function (e) { tot += e.blob.size; });
+    var chain = Promise.resolve();
+    entries.forEach(function (e) {
+      chain = chain.then(function () { return crcBlob(e.blob); }).then(function (crc) {
+        var nm = enc.encode(e.name), sz = e.blob.size;
+        var L = u8(30 + nm.length), v = L.v;
+        v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true); v.setUint16(6, 0x0800, true); v.setUint16(8, 0, true);
+        v.setUint16(10, dt.t, true); v.setUint16(12, dt.d, true); v.setUint32(14, crc, true); v.setUint32(18, sz, true); v.setUint32(22, sz, true);
+        v.setUint16(26, nm.length, true); v.setUint16(28, 0, true); L.b.set(nm, 30);
+        var C = u8(46 + nm.length), w = C.v;
+        w.setUint32(0, 0x02014b50, true); w.setUint16(4, 20, true); w.setUint16(6, 20, true); w.setUint16(8, 0x0800, true); w.setUint16(10, 0, true);
+        w.setUint16(12, dt.t, true); w.setUint16(14, dt.d, true); w.setUint32(16, crc, true); w.setUint32(20, sz, true); w.setUint32(24, sz, true);
+        w.setUint16(28, nm.length, true); w.setUint32(42, off, true); C.b.set(nm, 46);
+        parts.push(L.b, e.blob); cd.push(C.b); off += L.b.length + sz;
+        done += sz; if (onProg) onProg(tot ? done / tot : 1);
+      });
+    });
+    return chain.then(function () {
+      var cdSize = 0; cd.forEach(function (c) { cdSize += c.length; });
+      var E = u8(22), v = E.v;
+      v.setUint32(0, 0x06054b50, true); v.setUint16(8, cd.length, true); v.setUint16(10, cd.length, true); v.setUint32(12, cdSize, true); v.setUint32(16, off, true);
+      return new Blob(parts.concat(cd, [E.b]), { type: 'application/zip' });
+    });
+  }
+  /* lit un zip (non compressé) : renvoie {name: Blob} */
+  function readZip(file) {
+    var tail = Math.min(file.size, 65557);
+    return file.slice(file.size - tail).arrayBuffer().then(function (buf) {
+      var v = new DataView(buf), p = -1;
+      for (var i = buf.byteLength - 22; i >= 0; i--) if (v.getUint32(i, true) === 0x06054b50) { p = i; break; }
+      if (p < 0) throw new Error('zip');
+      var n = v.getUint16(p + 10, true), cdSize = v.getUint32(p + 12, true), cdOff = v.getUint32(p + 16, true);
+      return file.slice(cdOff, cdOff + cdSize).arrayBuffer().then(function (cb) {
+        var w = new DataView(cb), q = 0, dec = new TextDecoder(), list = [];
+        for (var k = 0; k < n; k++) {
+          if (w.getUint32(q, true) !== 0x02014b50) throw new Error('zip');
+          var meth = w.getUint16(q + 10, true), csz = w.getUint32(q + 20, true), nl = w.getUint16(q + 28, true), xl = w.getUint16(q + 30, true), cl = w.getUint16(q + 32, true), lo = w.getUint32(q + 42, true);
+          list.push({ name: dec.decode(new Uint8Array(cb, q + 46, nl)), meth: meth, size: csz, lo: lo });
+          q += 46 + nl + xl + cl;
+        }
+        var out = {};
+        return Promise.all(list.map(function (e) {
+          return file.slice(e.lo, e.lo + 30).arrayBuffer().then(function (hb) {
+            var h = new DataView(hb), st = e.lo + 30 + h.getUint16(26, true) + h.getUint16(28, true);
+            if (e.meth !== 0) throw new Error('zip-method');
+            out[e.name] = file.slice(st, st + e.size);
+          });
+        })).then(function () { return out; });
+      });
+    });
+  }
+  function progSheet(title) {
+    sheet('<h2>' + title + '</h2><div class="store"><div class="bar"><i id="bkBar" style="width:2%"></i></div></div><p id="bkTxt" style="font-size:12.5px;color:var(--muted)">' + tt('Ne fermez pas l\'application…', 'لا تغلقي التطبيق…') + '</p>');
+  }
+  function setProg(f, txt) { var b = $('bkBar'); if (b) b.style.width = Math.max(2, Math.round(f * 100)) + '%'; if (txt && $('bkTxt')) $('bkTxt').textContent = txt; }
+
+  var BK = null; // sauvegarde prête {blob, name, full}
+  function backupSheet() {
+    var tot = 0; ITEMS.forEach(function (it) { tot += it.size || 0; });
+    sheet('<h2>💾 ' + tt('Sauvegarder ma bibliothèque', 'حفظ نسخة من مكتبتي') + '</h2>' +
+      '<p style="font-size:13px">' + tt('Crée un seul fichier (.zip) avec vos dossiers, notes, liens et fichiers. Gardez-le hors du téléphone (Google Drive, ordinateur…).', 'يُنشئ ملفًا واحدًا (.zip) فيه مجلداتك وملاحظاتك وروابطك وملفاتك. احفظيه خارج الهاتف (Google Drive، كمبيوتر…).') + '</p>' +
+      '<label>' + tt('Que sauvegarder ?', 'ماذا أحفظ؟') + '</label><select id="bkScope" style="width:100%;border:1px solid #F1CFDC;border-radius:12px;padding:10px 12px;font-size:14px;background:#fff">' +
+      '<option value="">' + esc(tt('Toute la bibliothèque', 'كل المكتبة') + ' — ' + nItems(ITEMS.length) + ' · ' + fmtSize(tot)) + '</option>' +
+      subjectsList().map(function (f) { var l = itemsDeep(f.id), s = 0; l.forEach(function (x) { s += x.size || 0; }); return l.length ? '<option value="' + f.id + '">' + esc(f.name + ' — ' + nItems(l.length) + ' · ' + fmtSize(s)) + '</option>' : ''; }).join('') + '</select>' +
+      (tot > 3.5 * 1073741824 ? '<div class="warn">⚠️ ' + tt('Plus de 3,5 Go : sauvegardez matière par matière.', 'أكثر من 3,5 ج.ب: احفظي كل مادة على حدة.') + '</div>' : '') +
+      '<div class="btns"><button class="b sec" data-act="close">' + tt('Annuler', 'إلغاء') + '</button><button class="b pr" data-act="bkGo">' + tt('Créer la sauvegarde', 'إنشاء النسخة') + '</button></div>');
+  }
+  function doBackup(scope) {
+    var fs = scope ? FOLDERS.filter(function (f) { return subtree(scope)[f.id]; }) : FOLDERS.slice();
+    var its = scope ? itemsDeep(scope) : ITEMS.slice();
+    var size = 0; its.forEach(function (it) { size += it.size || 0; });
+    if (size > 3.9 * 1073741824) { toast(tt('Trop gros (plus de 4 Go) : choisissez une matière', 'كبير جدًا (أكثر من 4 ج.ب): اختاري مادة واحدة')); return; }
+    progSheet(tt('Préparation de la sauvegarde…', 'جارٍ تحضير النسخة…'));
+    var entries = [], miss = 0;
+    var meta = { app: 'ma-bibliotheque', v: 1, date: Date.now(), folders: fs.map(function (f) { return pick(f, FOLDER_FIELDS); }), items: its.map(function (it) { return pick(it, ITEM_FIELDS); }) };
+    entries.push({ name: 'bibliotheque.json', blob: new Blob([JSON.stringify(meta)], { type: 'application/json' }) });
+    var reads = its.filter(function (it) { return !isDoc(it); }).map(function (it) {
+      return getBlob('blobs', it.id).then(function (b) { if (b) entries.push({ name: 'fichiers/' + it.id, blob: b }); else miss++; });
+    }).concat(fs.filter(function (f) { return f.img; }).map(function (f) {
+      return getBlob('thumbs', 'f_' + f.id).then(function (b) { if (b) entries.push({ name: 'dossiers/' + f.id + '.jpg', blob: b }); });
+    }));
+    Promise.all(reads).then(function () {
+      return makeZip(entries, function (f) { setProg(f, Math.round(f * 100) + ' %'); });
+    }).then(function (zip) {
+      var d = new Date(), stamp = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+      var nm = 'ma-bibliotheque-' + stamp + (scope ? '-' + FMAP[scope].name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-') : '') + '.zip';
+      BK = { blob: zip, name: nm, full: !scope };
+      sheet('<h2>✅ ' + tt('Sauvegarde prête', 'النسخة جاهزة') + '</h2><p><b>' + esc(nm) + '</b><br>' + esc(fmtSize(zip.size)) + (miss ? ' · ' + tt(miss + ' fichier(s) manquant(s)', miss + ' ملف ناقص') : '') + '</p>' +
+        '<p style="font-size:12.5px;color:var(--muted)">' + tt('« Télécharger » l\'enregistre dans Téléchargements du téléphone ; ensuite, mettez-le dans Google Drive.', '«تنزيل» يحفظه في مجلد التنزيلات بالهاتف، ثم ضعيه في Google Drive.') + '</p>' +
+        '<div class="btns"><button class="b pr full" data-act="bkDl">⬇️ ' + tt('Télécharger', 'تنزيل') + '</button>' +
+        '<button class="b sec full" data-act="bkShare">↗️ ' + tt('Partager (Drive, e-mail…)', 'مشاركة (درايف، بريد…)') + '</button></div>');
+    }).catch(function () { closeSheet(); toast(tt('Erreur pendant la sauvegarde (espace insuffisant ?)', 'خطأ أثناء الحفظ (ربما المساحة غير كافية؟)')); });
+  }
+  function bkDone() { if (BK && BK.full) { SET.lastBackup = Date.now(); saveSet(); } }
+  function bkDownload() {
+    if (!BK) return;
+    var url = URL.createObjectURL(BK.blob), a = document.createElement('a');
+    a.href = url; a.download = BK.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
+    bkDone(); toast(tt('Téléchargement lancé ✓', 'بدأ التنزيل ✓'));
+  }
+  function bkShare() {
+    if (!BK) return;
+    var f; try { f = new File([BK.blob], BK.name, { type: 'application/zip' }); } catch (e) { }
+    if (f && navigator.canShare && navigator.share && navigator.canShare({ files: [f] })) {
+      navigator.share({ files: [f], title: BK.name }).then(function () { bkDone(); }).catch(function () { });
+    } else toast(tt('Partage impossible pour ce fichier : utilisez « Télécharger »', 'المشاركة غير ممكنة لهذا الملف: استعملي «تنزيل»'));
+  }
+
+  var RS = null; // restauration en attente {zip, meta}
+  function restoreFile(file) {
+    progSheet(tt('Lecture de la sauvegarde…', 'جارٍ قراءة النسخة…'));
+    readZip(file).then(function (zip) {
+      var j = zip['bibliotheque.json']; if (!j) throw new Error('json');
+      return j.text().then(function (t) {
+        var meta = JSON.parse(t);
+        if (!meta || meta.app !== 'ma-bibliotheque' || !Array.isArray(meta.items) || !Array.isArray(meta.folders)) throw new Error('json');
+        RS = { zip: zip, meta: meta };
+        var have = {}; ITEMS.forEach(function (it) { have[it.id] = 1; });
+        var nNew = meta.items.filter(function (it) { return it && it.id && !have[it.id]; }).length;
+        sheet('<h2>📥 ' + tt('Restaurer cette sauvegarde ?', 'استرجاع هذه النسخة؟') + '</h2>' +
+          '<p>' + tt('Sauvegarde du ', 'نسخة بتاريخ ') + '<b>' + esc(fmtDate(meta.date)) + '</b> : ' + nFolders(meta.folders.length) + ' · ' + nItems(meta.items.length) + '</p>' +
+          '<p><b>' + nItems(nNew) + '</b> ' + tt('seront ajoutés', 'ستُضاف') + (meta.items.length - nNew ? ' · ' + (meta.items.length - nNew) + ' ' + tt('déjà présents (ignorés)', 'موجودة أصلًا (لن تتكرر)') : '') + '.</p>' +
+          '<p style="font-size:12.5px;color:var(--muted)">🔒 ' + tt('Rien n\'est supprimé ni remplacé dans votre bibliothèque actuelle.', 'لن يُحذف أو يُستبدل أي شيء في مكتبتك الحالية.') + '</p>' +
+          '<div class="btns"><button class="b sec" data-act="close">' + tt('Annuler', 'إلغاء') + '</button><button class="b pr" data-act="rsGo"' + (nNew ? '' : ' disabled style="opacity:.5"') + '>' + tt('Restaurer', 'استرجاع') + '</button></div>');
+      });
+    }).catch(function () { closeSheet(); toast(tt('Ce fichier n\'est pas une sauvegarde de Ma Bibliothèque', 'هذا الملف ليس نسخة من مكتبتي')); });
+  }
+  function doRestore() {
+    var R = RS; if (!R) return;
+    var meta = R.meta, zip = R.zip, map = {}, newF = [], fthumbs = [];
+    /* dossiers : du haut vers le bas, fusion avec un dossier de même nom au même endroit */
+    var byId = {}; meta.folders.forEach(function (f) { if (f && f.id) byId[f.id] = f; });
+    function dep(f) { var d = 0, x = f; while (x && x.parent && byId[x.parent] && d < 50) { x = byId[x.parent]; d++; } return d; }
+    var all = FOLDERS.slice();
+    meta.folders.filter(function (f) { return f && f.id && typeof f.name === 'string'; }).sort(function (a, b) { return dep(a) - dep(b); }).forEach(function (f0) {
+      var f = pick(f0, FOLDER_FIELDS), par = f.parent ? (map[f.parent] || (FMAP[f.parent] ? f.parent : null)) : null;
+      if (f.parent && !par) par = null;
+      if (FMAP[f.id]) { map[f.id] = f.id; return; }
+      var same = null; all.forEach(function (x) { if (!same && (x.parent || null) === par && x.name.toLowerCase() === f.name.toLowerCase() && (x.sys || '') === (f.sys || '')) same = x; });
+      if (same) { map[f.id] = same.id; return; }
+      f.parent = par; map[f.id] = f.id; f.img = f.img && zip['dossiers/' + f.id + '.jpg'] ? 1 : 0;
+      if (f.img) fthumbs.push(f.id);
+      newF.push(f); all.push(f);
+    });
+    var have = {}; ITEMS.forEach(function (it) { have[it.id] = 1; });
+    var its = meta.items.filter(function (it) { return it && it.id && !have[it.id] && map[it.folder]; });
+    progSheet(tt('Restauration…', 'جارٍ الاسترجاع…'));
+    var n = 0, fail = 0;
+    var chain = (newF.length ? putRecs('folders', newF) : Promise.resolve()).then(function () {
+      return Promise.all(fthumbs.map(function (id) { return putThumb('f_' + id, zip['dossiers/' + id + '.jpg']); }));
+    });
+    its.forEach(function (it0) {
+      chain = chain.then(function () {
+        var it = pick(it0, ITEM_FIELDS); it.folder = map[it.folder];
+        var b = zip['fichiers/' + it.id];
+        if (!isDoc(it) && !b) { fail++; return; }
+        /* le fichier est recopié dans la base du téléphone */
+        var p = putItem(it, b ? new Blob([b], { type: it.type || '' }) : null, null);
+        return p.then(function () { n++; setProg(n / its.length, n + ' / ' + its.length); }).catch(function () { fail++; });
+      });
+    });
+    chain.then(function () { RS = null; closeSheet(); return refresh(); }).then(function () {
+      toast(tt(n + ' élément(s) restauré(s) ✓', 'تم استرجاع ' + n + ' عنصر ✓') + (fail ? ' · ' + tt(fail + ' en échec', fail + ' تعذّر') : ''));
+    }).catch(function () { closeSheet(); toast(tt('Erreur pendant la restauration (espace insuffisant ?)', 'خطأ أثناء الاسترجاع (ربما المساحة غير كافية؟)')); });
+  }
+
   /* ---------- menu d'un fichier ---------- */
   function menuSheet(id) {
     var it = find(id); if (!it) return;
@@ -1327,9 +1526,16 @@
     else if (a === 'zoom') zoomView(+el.getAttribute('data-z'));
     else if (a === 'pgGo') { if (VIEW && VIEW.doc) goPage(VIEW.cur + (+el.getAttribute('data-d'))); }
     else if (a === 'rec') { U.rec = el.getAttribute('data-r'); render(); }
+    else if (a === 'bkOpen') backupSheet();
+    else if (a === 'bkGo') { var sc = $('bkScope') ? $('bkScope').value : ''; doBackup(sc); }
+    else if (a === 'bkDl') bkDownload();
+    else if (a === 'bkShare') bkShare();
+    else if (a === 'rsOpen') { $('zipIn').value = ''; $('zipIn').click(); }
+    else if (a === 'rsGo') doRestore();
     else if (a === 'setLang') { SET.lang = el.getAttribute('data-l'); saveSet(); applyLang(); render(); }
   });
   $('fileIn').addEventListener('change', function () { var fs = Array.prototype.slice.call(this.files || []); if (fs.length) addSheet(fs); });
+  $('zipIn').addEventListener('change', function () { var f = this.files && this.files[0]; if (f) restoreFile(f); });
   $('imgIn').addEventListener('change', function () {
     var f = this.files && this.files[0]; if (!f || !FEDIT) return;
     imgThumb(f, 320).then(function (b) {
