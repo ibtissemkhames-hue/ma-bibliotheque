@@ -147,6 +147,7 @@
     var ty = (f.type || '').toLowerCase(), nm = (f.name || '').toLowerCase();
     if (ty === 'application/pdf' || /\.pdf$/.test(nm)) return 'pdf';
     if (/^image\//.test(ty) || /\.(jpe?g|png|webp|gif|heic|heif|bmp)$/.test(nm)) return 'img';
+    if (/^video\//.test(ty) || /\.(mp4|m4v|webm|mov|3gp|mkv)$/.test(nm)) return 'video';
     if (/^audio\//.test(ty) || /\.(mp3|m4a|aac|wav|ogg|oga|opus|weba|amr)$/.test(nm)) return 'audio';
     return 'file';
   }
@@ -160,7 +161,7 @@
     return SET.lang === 'ar' ? s.replace(' Ko', ' ك.ب').replace(' Mo', ' م.ب').replace(' Go', ' ج.ب').replace(' o', ' ب') : s;
   }
   function fmtDate(ts) { try { return new Date(ts).toLocaleDateString(SET.lang === 'ar' ? 'ar-DZ' : 'fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }); } catch (e) { return ''; } }
-  function kindEmoji(k) { return k === 'pdf' ? '📄' : k === 'img' ? '🖼️' : k === 'note' ? '🗒️' : k === 'link' ? '🔗' : k === 'audio' ? '🎙️' : '📁'; }
+  function kindEmoji(k) { return k === 'pdf' ? '📄' : k === 'img' ? '🖼️' : k === 'note' ? '🗒️' : k === 'link' ? '🔗' : k === 'audio' ? '🎙️' : k === 'video' ? '🎬' : '📁'; }
   function isDoc(it) { return it.kind === 'note' || it.kind === 'link'; }
   function baseName(n) { return String(n || '').replace(/\.[a-z0-9]{1,5}$/i, ''); }
   function nFiles(n) { return n + ' ' + tt(n > 1 ? 'fichiers' : 'fichier', 'ملف'); }
@@ -189,12 +190,13 @@
     else if (it.kind === 'pdf') inner = '<span class="pd">PDF</span>';
     else if (it.kind === 'link' && ytId(it.url)) inner = '<img src="https://i.ytimg.com/vi/' + ytId(it.url) + '/mqdefault.jpg" alt="" onerror="this.parentNode.textContent=\'🎬\'"><span class="play">▶</span>';
     else if (isAudio(it)) inner = '🎙️';
+    else if (it.kind === 'video') inner = '🎬';
     else inner = kindEmoji(it.kind);
     var where = '', info;
     if (showPath) { var p = pathOf(it.folder); where = p.map(function (x) { return x.name; }).join(' › ') + ' · '; }
     if (it.kind === 'note') { var ck = it.checks || []; info = (ck.length ? ck.filter(function (c) { return c.d; }).length + '/' + ck.length + ' ✓ • ' : '') + fmtDate(it.up || it.at); }
     else if (it.kind === 'link') info = hostOf(it.url) + ' • ' + fmtDate(it.at);
-    else if (isAudio(it)) info = (it.dur ? fmtDur(it.dur) + ' • ' : '') + fmtSize(it.size) + ' • ' + fmtDate(it.at);
+    else if (isAudio(it) || it.kind === 'video') info = (it.dur ? fmtDur(it.dur) + ' • ' : '') + fmtSize(it.size) + ' • ' + fmtDate(it.at);
     else info = fmtSize(it.size) + ' • ' + fmtDate(it.at);
     return '<div class="row"><button class="op" data-act="open" data-id="' + it.id + '"><span class="th ' + (isAudio(it) ? 'audio' : it.kind) + '" data-th="' + it.id + '"' + (it.kind === 'note' ? ' style="background:' + noteBg(it.color) + '"' : '') + '>' + inner + '</span>' +
       '<span class="tx"><span class="nm">' + (it.fav ? '<span style="color:#F2B824">★</span> ' : '') + esc(it.title) + '</span>' +
@@ -269,13 +271,15 @@
     h += '<div class="sec"><h2>' + tt('Mes matières', 'موادي') + '</h2><button data-act="tab" data-t="etudes">' + tt('Voir tout', 'عرض الكل') + '</button></div>' +
       '<div class="fgrid">' + subs.slice(0, 5).map(tile).join('') + addTile(tt('Ajouter une matière', 'إضافة مادة')) + '</div>' +
       '<div class="sec"><h2>' + tt('Raccourcis', 'اختصارات') + '</h2></div>' +
-      '<div class="fgrid">' +
+      '<div class="fgrid g4">' +
       '<button class="short" style="background:#EFE9FF" data-act="openF" data-id="k:pdf"><span class="e">📄</span>' + tt('Mes PDF', 'ملفات PDF') + '</button>' +
       '<button class="short" style="background:#E2F5EC" data-act="openF" data-id="k:img"><span class="e">🖼️</span>' + tt('Mes Images', 'صوري') + '</button>' +
       '<button class="short" style="background:#E5F0FF" data-act="openF" data-id="k:audio"><span class="e">🎙️</span>' + tt('Mes audios', 'تسجيلاتي') + '</button>' +
+      '<button class="short" style="background:#F3E6FB" data-act="openF" data-id="k:video"><span class="e">🎬</span>' + tt('Mes vidéos', 'فيديوهاتي') + '</button>' +
       '<button class="short" style="background:#FFF1C2" data-act="openF" data-id="k:note"><span class="e">🗒️</span>' + tt('Mes notes', 'ملاحظاتي') + '</button>' +
       '<button class="short" style="background:#E8F7F3" data-act="openF" data-id="k:link"><span class="e">🔗</span>' + tt('Mes liens', 'روابطي') + '</button>' +
-      '<button class="short" style="background:#FFE6EE" data-act="openF" data-id="k:file"><span class="e">📁</span>' + tt('Autres fichiers', 'ملفات أخرى') + '</button>' +
+      '<button class="short" style="background:#FFE6EE" data-act="openF" data-id="k:file"><span class="e">📁</span>' + tt('Autres', 'أخرى') + '</button>' +
+      '<button class="short" style="background:#FFF6D6" data-act="tab" data-t="fav"><span class="e">⭐</span>' + tt('Favoris', 'المفضلة') + '</button>' +
       '</div>';
     if (ITEMS.length) {
       var hasOp = ITEMS.some(function (it) { return it.op; }), mode = U.rec || (hasOp ? 'op' : 'at');
@@ -346,8 +350,8 @@
     var id = U.folder, back = '<button class="ib soft" data-act="back" aria-label="' + esc(tt('Retour', 'رجوع')) + '"><svg class="flip" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>';
     /* listes virtuelles : tous les PDF / images / fichiers */
     if (id.indexOf('k:') === 0) {
-      var k = id.slice(2), lb = k === 'pdf' ? tt('Mes PDF', 'ملفات PDF') : k === 'img' ? tt('Mes Images', 'صوري') : k === 'note' ? tt('Mes notes', 'ملاحظاتي') : k === 'link' ? tt('Mes liens', 'روابطي') : k === 'audio' ? tt('Mes audios', 'تسجيلاتي') : tt('Mes fichiers', 'ملفاتي');
-      var l = ITEMS.filter(function (it) { return it.kind === k; });
+      var k = id.slice(2), lb = k === 'pdf' ? tt('Mes PDF', 'ملفات PDF') : k === 'img' ? tt('Mes Images', 'صوري') : k === 'note' ? tt('Mes notes', 'ملاحظاتي') : k === 'link' ? tt('Mes liens', 'روابطي') : k === 'audio' ? tt('Mes audios', 'تسجيلاتي') : k === 'video' ? tt('Mes vidéos', 'فيديوهاتي') : tt('Mes fichiers', 'ملفاتي');
+      var l = ITEMS.filter(function (it) { return it.kind === k || (k === 'video' && it.kind === 'link' && ytId(it.url)) || (k === 'audio' && isAudio(it)); });
       return '<div class="hdr">' + back + '<span class="t">' + esc(lb) + ' <small>(' + l.length + ')</small></span><span class="ib"></span></div>' +
         (l.length ? rowsHtml(l, true) : '<div class="empty">' + tt('Rien pour l\'instant.', 'لا شيء حاليًا.') + '</div>');
     }
@@ -369,11 +373,11 @@
     if (ch.length) h += '<div class="fgrid">' + ch.map(tile).join('') + '</div>';
     if (f.sys !== 'fav' && (!f.parent || ch.length)) h += '<button class="pillbtn" data-act="newFolder">＋ ' + tt('Ajouter un dossier', 'إضافة مجلد') + ' ✨</button>';
     if (its.length || (!ch.length && f.parent)) {
-      var c = { all: its.length, pdf: 0, img: 0, audio: 0, note: 0, link: 0, file: 0 };
+      var c = { all: its.length, pdf: 0, img: 0, audio: 0, video: 0, note: 0, link: 0, file: 0 };
       its.forEach(function (it) { c[it.kind]++; });
       var shown = its.filter(function (it) { return U.kind === 'all' || it.kind === U.kind; });
       if (ch.length || !f.parent) h += '<div class="sec"><h2>' + tt('Fichiers', 'الملفات') + '</h2></div>';
-      h += '<div class="chips">' + [['all', tt('Tous', 'الكل')], ['pdf', 'PDF'], ['img', tt('Images', 'صور')], ['audio', tt('Audios', 'صوتيات')], ['note', tt('Notes', 'ملاحظات')], ['link', tt('Liens', 'روابط')], ['file', tt('Autres', 'أخرى')]].filter(function (x) { return x[0] === 'all' || c[x[0]]; })
+      h += '<div class="chips">' + [['all', tt('Tous', 'الكل')], ['pdf', 'PDF'], ['img', tt('Images', 'صور')], ['audio', tt('Audios', 'صوتيات')], ['video', tt('Vidéos', 'فيديو')], ['note', tt('Notes', 'ملاحظات')], ['link', tt('Liens', 'روابط')], ['file', tt('Autres', 'أخرى')]].filter(function (x) { return x[0] === 'all' || c[x[0]]; })
         .map(function (x) { return '<button class="chip' + (U.kind === x[0] ? ' on' : '') + '" data-act="kind" data-k="' + x[0] + '">' + esc(x[1]) + '<b>' + c[x[0]] + '</b></button>'; }).join('') + '</div>';
       if (shown.length) h += rowsHtml(shown, f.sys === 'fav');
       else h += '<div class="empty"><span class="big">' + esc(f.emoji || '📁') + '</span>' +
@@ -386,11 +390,11 @@
   var BUSY = {};
   function loadThumbs(list) {
     list.forEach(function (it) {
-      if (THUMBS[it.id] !== undefined || BUSY[it.id] || (it.kind !== 'img' && it.kind !== 'pdf')) return;
+      if (THUMBS[it.id] !== undefined || BUSY[it.id] || (it.kind !== 'img' && it.kind !== 'pdf' && it.kind !== 'video')) return;
       BUSY[it.id] = 1;
       getBlob('thumbs', it.id).then(function (b) {
         if (b) return b;
-        if (it.kind === 'file') return null;
+        if (it.kind !== 'img' && it.kind !== 'pdf' && it.kind !== 'video') return null;
         return getBlob('blobs', it.id).then(function (fb) { return fb ? makeThumb(it.kind, fb) : null; }).then(function (nb) { if (nb) putThumb(it.id, nb).catch(function () { }); return nb; });
       }).then(function (b) {
         THUMBS[it.id] = b ? URL.createObjectURL(b) : ''; delete BUSY[it.id];
@@ -425,6 +429,22 @@
   }
   function makeThumb(kind, blob) {
     if (kind === 'img') return imgThumb(blob, 360);
+    if (kind === 'video') {
+      return new Promise(function (ok) {
+        var v = document.createElement('video'), url = URL.createObjectURL(blob), done = false;
+        function fin(b) { if (done) return; done = true; URL.revokeObjectURL(url); v.removeAttribute('src'); try { v.load(); } catch (e) { } ok(b); }
+        v.muted = true; v.playsInline = true; v.preload = 'auto';
+        v.addEventListener('loadeddata', function () { try { v.currentTime = Math.min(1, (v.duration || 2) / 3); } catch (e) { fin(null); } });
+        v.addEventListener('seeked', function () {
+          var W = 360, r = Math.min(1, W / (v.videoWidth || W)), cv = document.createElement('canvas');
+          cv.width = Math.max(1, Math.round((v.videoWidth || 320) * r)); cv.height = Math.max(1, Math.round((v.videoHeight || 180) * r));
+          try { cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height); canvasToBlob(cv).then(fin); } catch (e) { fin(null); }
+        });
+        v.addEventListener('error', function () { fin(null); });
+        setTimeout(function () { fin(null); }, 8000);
+        v.src = url;
+      });
+    }
     if (kind === 'pdf') {
       return pdfLib().then(function (lib) {
         return blob.arrayBuffer().then(function (buf) { return lib.getDocument({ data: buf, isEvalSupported: false }).promise; });
@@ -515,6 +535,10 @@
   var PENDING = [];
   function addSheet(files) {
     PENDING = files; PICK = defaultDest();
+    /* dans une matière : images → Images, vidéos → Vidéos, audios → Audios, PDF → Résumés */
+    var cf = PICK && FMAP[PICK], ks = {}; files.forEach(function (f) { ks[kindOf(f)] = 1; });
+    var only = Object.keys(ks).length === 1 ? Object.keys(ks)[0] : '', want = { img: 'images', video: 'videos', audio: 'audios', pdf: 'resumes' }[only];
+    if (cf && !cf.parent && want) kids(cf.id).forEach(function (k) { if (k.sys === want) PICK = k.id; });
     var tot = 0; files.forEach(function (f) { tot += f.size; });
     var big = files.some(function (f) { return f.size > 50 * 1048576 || /^video\//.test(f.type); });
     sheet('<h2>' + tt('Ajouter ' + nFiles(files.length), 'إضافة ' + nFiles(files.length)) + ' · ' + esc(fmtSize(tot)) + '</h2>' +
@@ -766,6 +790,7 @@
     var it = id ? find(id) : null;
     LE = it ? { id: it.id } : { id: null };
     PICK = it ? it.folder : destFor('liens');
+    if (!it) LE.auto = PICK;
     pre = pre || {};
     sheet('<h2>🔗 ' + (it ? tt('Modifier le lien', 'تعديل الرابط') : tt('Nouveau lien', 'رابط جديد')) + '</h2>' +
       '<label for="lUrl">' + tt('Adresse (URL)', 'العنوان (الرابط)') + '</label>' +
@@ -781,6 +806,7 @@
     if (!url) { toast(tt('Adresse invalide', 'الرابط غير صحيح')); return; }
     if (!PICK || !FMAP[PICK]) { toast(tt('Choisissez un dossier', 'اختاري مجلدًا')); return; }
     var title = ($('lTitle').value || '').trim().slice(0, 120);
+    if (LE && LE.auto && PICK === LE.auto && ytId(url) && FMAP[PICK] && FMAP[PICK].sys === 'liens') kids(FMAP[PICK].parent).forEach(function (k) { if (k.sys === 'videos') PICK = k.id; });
     var old = LE && LE.id ? find(LE.id) : null, n = {};
     if (old) for (var k in old) n[k] = old[k];
     else { n.id = uid(); n.kind = 'link'; n.at = Date.now(); n.fav = false; n.size = 0; n.name = ''; n.type = ''; n.subj = ''; }
@@ -789,7 +815,8 @@
     closeSheet();
     putRecs('items', [n]).then(refresh).then(function () { toast(old ? tt('Modifié ✓', 'تم التعديل ✓') : tt('Lien enregistré ✓', 'تم حفظ الرابط ✓')); }).catch(function () { toast(tt('Erreur d\'enregistrement', 'خطأ في الحفظ')); });
   }
-  function openLink(it) {
+  function openLink(it, ext) {
+    if (!ext && ytId(it.url)) { openYt(it); return; }
     markOpened(it);
     /* lien ouvert dans un nouvel onglet : l'application reste ouverte derrière */
     var a = document.createElement('a'); a.href = it.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
@@ -919,7 +946,8 @@
   var AUD = null;
   function openAudio(it) {
     markOpened(it);
-    AUD = { it: it, el: null, url: null, rate: 1, dur: it.dur || 0 };
+    var isV = it.kind === 'video';
+    AUD = { it: it, el: null, url: null, rate: 1, dur: it.dur || 0, video: isV };
     $('viewer').innerHTML = '<div class="vw aud" id="aud"></div>';
     pushLayer(closeAudio);
     var bars = ''; for (var i = 0; i < 9; i++) bars += '<i></i>';
@@ -927,7 +955,8 @@
       '<div class="t" id="vtitle">' + esc(it.title) + '</div>' +
       '<button class="ib" data-act="download" data-id="' + it.id + '" aria-label="' + esc(tt('Télécharger', 'تنزيل')) + '">⬇</button>' +
       '<button class="ib" data-act="menu" data-id="' + it.id + '" aria-label="' + esc(tt('Options', 'خيارات')) + '">⋮</button></div>' +
-      '<div class="body abody"><div class="mic" id="aMic"><div class="wv l">' + bars + '</div><span class="mi">' + MIC + '</span><div class="wv r">' + bars + '</div></div>' +
+      '<div class="body abody">' + (isV ? '<div class="vbox"><video id="vid" playsinline preload="metadata" data-act="aPlay"></video><button class="fsb" data-act="vFull" aria-label="' + esc(tt('Plein écran', 'ملء الشاشة')) + '">⛶</button></div>' :
+        '<div class="mic" id="aMic"><div class="wv l">' + bars + '</div><span class="mi">' + MIC + '</span><div class="wv r">' + bars + '</div></div>') +
       '<h2 class="atitle" id="aTitle">' + esc(it.title) + '</h2><div class="adur" id="aDur">' + (it.dur ? fmtDur(it.dur) : '') + '</div>' +
       '<input type="range" id="aSeek" min="0" max="1000" value="0" aria-label="' + esc(tt('Position', 'الموضع')) + '">' +
       '<div class="atimes"><span id="aCur">0:00</span><span id="aTot">' + (it.dur ? fmtDur(it.dur) : '--:--') + '</span></div>' +
@@ -940,7 +969,7 @@
     getBlob('blobs', it.id).then(function (b) {
       if (!AUD || AUD.it !== it) return;
       if (!b) throw new Error('missing');
-      var a = new Audio(); AUD.el = a; AUD.url = URL.createObjectURL(b); a.preload = 'metadata'; a.src = AUD.url;
+      var a = isV ? $('vid') : new Audio(); AUD.el = a; AUD.url = URL.createObjectURL(b); a.preload = 'metadata'; a.src = AUD.url;
       var fixing = false;
       a.addEventListener('loadedmetadata', function () {
         /* les fichiers enregistrés dans Chrome n'indiquent pas leur durée : petite astuce pour la trouver */
@@ -965,6 +994,23 @@
       }
     }).catch(function () { toast(tt('Fichier introuvable', 'الملف غير موجود')); });
   }
+  document.addEventListener('fullscreenchange', function () { var v = $('vid'); if (v) v.controls = !!document.fullscreenElement; });
+  /* vidéo YouTube dans l'application (lecteur intégré « sans cookies ») ; si la vidéo refuse, bouton pour l'ouvrir dans YouTube */
+  function openYt(it) {
+    markOpened(it);
+    AUD = { it: it, el: null, url: null, rate: 1, dur: 0, yt: true };
+    $('viewer').innerHTML = '<div class="vw aud" id="aud"></div>';
+    pushLayer(closeAudio);
+    $('aud').innerHTML = '<div class="bar"><button class="ib" data-act="vclose" aria-label="' + esc(tt('Retour', 'رجوع')) + '"><svg class="flip" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>' +
+      '<div class="t" id="vtitle">' + esc(it.title) + '</div>' +
+      '<button class="ib" data-act="menu" data-id="' + it.id + '" aria-label="' + esc(tt('Options', 'خيارات')) + '">⋮</button></div>' +
+      '<div class="body abody"><div class="vbox yt"><iframe src="https://www.youtube-nocookie.com/embed/' + ytId(it.url) + '?rel=0&playsinline=1" title="' + esc(it.title) + '" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>' +
+      '<h2 class="atitle" id="aTitle">' + esc(it.title) + '</h2><div class="adur">' + esc(hostOf(it.url)) + '</div>' +
+      '<button class="speed" data-act="ytExt" data-id="' + it.id + '" style="margin-top:14px">▶ ' + tt('Ouvrir dans YouTube', 'فتح في يوتيوب') + '</button>' +
+      '<p class="hint">' + tt('Sans Internet, la vidéo ne peut pas être lue.', 'بدون إنترنت لا يمكن تشغيل الفيديو.') + '</p>' +
+      '<div id="aMemo"></div></div>';
+    drawMemo();
+  }
   function audDur() { var a = AUD && AUD.el; return a && isFinite(a.duration) && a.duration > 0 ? a.duration : (AUD ? AUD.dur : 0); }
   function audUi() {
     var A = AUD; if (!A || !A.el) return;
@@ -975,6 +1021,7 @@
     if ($('aSeek') && !A.dragging) { $('aSeek').value = d ? Math.round(c / d * 1000) : 0; $('aSeek').style.setProperty('--p', (d ? c / d * 100 : 0) + '%'); }
     if ($('aPlay')) { $('aPlay').textContent = a.paused ? '▶' : '❚❚'; $('aPlay').style.paddingLeft = a.paused ? '6px' : '0'; }
     if ($('aMic')) $('aMic').classList.toggle('live', !a.paused);
+    if ($('vid')) $('vid').parentNode.classList.toggle('paused', a.paused);
   }
   function audSkip(s) { var a = AUD && AUD.el; if (!a) return; a.currentTime = Math.max(0, Math.min(audDur() || 1e9, a.currentTime + s)); audUi(); }
   function drawMemo() {
@@ -985,7 +1032,7 @@
   }
   function memoSheet() {
     var it = AUD && (find(AUD.it.id) || AUD.it); if (!it) return;
-    sheet('<h2>📝 ' + tt('Ma note sur cet audio', 'ملاحظتي على هذا التسجيل') + '</h2><textarea id="mTxt" rows="6" style="width:100%;border:1px solid #F1CFDC;border-radius:12px;padding:10px 12px;font-size:14px;outline:none;resize:vertical">' + esc(it.memo || '') + '</textarea>' +
+    sheet('<h2>📝 ' + (AUD.video || AUD.yt ? tt('Ma note sur cette vidéo', 'ملاحظتي على هذا الفيديو') : tt('Ma note sur cet audio', 'ملاحظتي على هذا التسجيل')) + '</h2><textarea id="mTxt" rows="6" style="width:100%;border:1px solid #F1CFDC;border-radius:12px;padding:10px 12px;font-size:14px;outline:none;resize:vertical">' + esc(it.memo || '') + '</textarea>' +
       (AUD.el ? '<button class="b sec" data-act="mTime" style="margin-top:8px;min-width:0;flex:none;padding:8px 12px">⏱ ' + tt('Insérer le moment actuel', 'إدراج الوقت الحالي') + ' (' + fmtDur(AUD.el.currentTime) + ')</button>' : '') +
       '<div class="btns"><button class="b sec" data-act="close">' + tt('Annuler', 'إلغاء') + '</button><button class="b pr" data-act="mSave" data-id="' + it.id + '">' + tt('Enregistrer', 'حفظ') + '</button></div>');
   }
@@ -1092,7 +1139,7 @@
   function openViewer(id) {
     var it = find(id); if (!it) return;
     if (it.kind === 'note') { openNote(id); return; }
-    if (isAudio(it)) { openAudio(it); return; }
+    if (isAudio(it) || it.kind === 'video') { openAudio(it); return; }
     if (it.kind === 'link') { openLink(it); return; }
     markOpened(it);
     if (it.kind === 'file') { menuSheet(id); return; }
@@ -1256,6 +1303,8 @@
     else if (a === 'rDiscard') { if (REC) REC.discard = true; closeSheet(); setTimeout(function () { if (REC) popLayer(false); toast(tt('Enregistrement jeté', 'تم حذف التسجيل')); }, 60); }
     else if (a === 'aPlay') { var ae = AUD && AUD.el; if (ae) { if (ae.paused) ae.play().catch(function () { toast(tt('Lecture impossible', 'تعذّر التشغيل')); }); else ae.pause(); } }
     else if (a === 'aSkip') audSkip(+el.getAttribute('data-s'));
+    else if (a === 'vFull') { var vv = $('vid'); if (vv) { var rq = vv.requestFullscreen || vv.webkitEnterFullscreen || vv.webkitRequestFullscreen; if (rq) try { var pr = rq.call(vv); if (pr && pr.catch) pr.catch(function () { }); } catch (e) { } } }
+    else if (a === 'ytExt') { var yi = find(id); if (yi) openLink(yi, true); }
     else if (a === 'aRate') { if (AUD) { var rs = [1, 1.25, 1.5, 2, 0.75], ri = (rs.indexOf(AUD.rate) + 1) % rs.length; AUD.rate = rs[ri]; if (AUD.el) AUD.el.playbackRate = AUD.rate; el.textContent = String(AUD.rate).replace('.', ',') + '×'; } }
     else if (a === 'aMemoEdit') memoSheet();
     else if (a === 'mTime') { var mt = $('mTxt'); if (mt && AUD && AUD.el) { var stamp = '[' + fmtDur(AUD.el.currentTime) + '] '; mt.value = mt.value + (mt.value && !/\n$/.test(mt.value) ? '\n' : '') + stamp; mt.focus(); } }
