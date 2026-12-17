@@ -1,7 +1,7 @@
 /* Ma Bibliothèque : bibliothèque médicale personnelle (matières → dossiers → fichiers), gardée dans le téléphone (IndexedDB).
    Application indépendante : ses propres données, son propre dépôt.
    Stockage : base IndexedDB « bib_v1 » (version 2) :
-     items   = fiche de chaque fichier {id, kind:'pdf'|'img'|'file', title, name, type, size, folder, fav, subj, at, op (dernière ouverture), pg (dernière page lue)}
+     items   = fiche de chaque élément {id, kind:'pdf'|'img'|'file'|'note'|'link', title, name, type, size, folder, fav, subj, at, op (dernière ouverture), pg (dernière page lue)}
      folders = dossiers {id, parent (null = matière), name, emoji, color, img (0/1), sys ('' ou 'images','resumes','cours','audios','examens','liens','videos','notes','fav'), order, at}
      blobs   = le fichier lui-même (clé = id de l'item)
      thumbs  = petites images d'aperçu (clé = id de l'item, ou 'f_'+id du dossier pour l'image d'un dossier)
@@ -159,7 +159,8 @@
     return SET.lang === 'ar' ? s.replace(' Ko', ' ك.ب').replace(' Mo', ' م.ب').replace(' Go', ' ج.ب').replace(' o', ' ب') : s;
   }
   function fmtDate(ts) { try { return new Date(ts).toLocaleDateString(SET.lang === 'ar' ? 'ar-DZ' : 'fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }); } catch (e) { return ''; } }
-  function kindEmoji(k) { return k === 'pdf' ? '📄' : k === 'img' ? '🖼️' : '📁'; }
+  function kindEmoji(k) { return k === 'pdf' ? '📄' : k === 'img' ? '🖼️' : k === 'note' ? '🗒️' : k === 'link' ? '🔗' : '📁'; }
+  function isDoc(it) { return it.kind === 'note' || it.kind === 'link'; }
   function baseName(n) { return String(n || '').replace(/\.[a-z0-9]{1,5}$/i, ''); }
   function nFiles(n) { return n + ' ' + tt(n > 1 ? 'fichiers' : 'fichier', 'ملف'); }
   function nItems(n) { return n + ' ' + tt(n > 1 ? 'éléments' : 'élément', 'عنصر'); }
@@ -185,12 +186,16 @@
     var th = THUMBS[it.id], inner;
     if (th) inner = '<img src="' + th + '" alt="">';
     else if (it.kind === 'pdf') inner = '<span class="pd">PDF</span>';
+    else if (it.kind === 'link' && ytId(it.url)) inner = '<img src="https://i.ytimg.com/vi/' + ytId(it.url) + '/mqdefault.jpg" alt="" onerror="this.parentNode.textContent=\'🎬\'"><span class="play">▶</span>';
     else inner = kindEmoji(it.kind);
-    var where = '';
+    var where = '', info;
     if (showPath) { var p = pathOf(it.folder); where = p.map(function (x) { return x.name; }).join(' › ') + ' · '; }
-    return '<div class="row"><button class="op" data-act="open" data-id="' + it.id + '"><span class="th ' + it.kind + '" data-th="' + it.id + '">' + inner + '</span>' +
+    if (it.kind === 'note') { var ck = it.checks || []; info = (ck.length ? ck.filter(function (c) { return c.d; }).length + '/' + ck.length + ' ✓ • ' : '') + fmtDate(it.up || it.at); }
+    else if (it.kind === 'link') info = hostOf(it.url) + ' • ' + fmtDate(it.at);
+    else info = fmtSize(it.size) + ' • ' + fmtDate(it.at);
+    return '<div class="row"><button class="op" data-act="open" data-id="' + it.id + '"><span class="th ' + it.kind + '" data-th="' + it.id + '"' + (it.kind === 'note' ? ' style="background:' + noteBg(it.color) + '"' : '') + '>' + inner + '</span>' +
       '<span class="tx"><span class="nm">' + (it.fav ? '<span style="color:#F2B824">★</span> ' : '') + esc(it.title) + '</span>' +
-      '<span class="sm">' + esc(where) + esc(fmtSize(it.size)) + ' • ' + esc(fmtDate(it.at)) + '</span></span></button>' +
+      '<span class="sm">' + esc(where) + esc(info) + '</span></span></button>' +
       '<button class="mn" data-act="menu" data-id="' + it.id + '" aria-label="' + esc(tt('Options', 'خيارات')) + '">⋮</button></div>';
   }
   function rowsHtml(list, showPath, keepOrder) {
@@ -264,7 +269,9 @@
       '<div class="fgrid">' +
       '<button class="short" style="background:#EFE9FF" data-act="openF" data-id="k:pdf"><span class="e">📄</span>' + tt('Mes PDF', 'ملفات PDF') + '</button>' +
       '<button class="short" style="background:#E2F5EC" data-act="openF" data-id="k:img"><span class="e">🖼️</span>' + tt('Mes Images', 'صوري') + '</button>' +
-      '<button class="short" style="background:#E5F0FF" data-act="openF" data-id="k:file"><span class="e">📁</span>' + tt('Mes fichiers', 'ملفاتي') + '</button>' +
+      '<button class="short" style="background:#FFF1C2" data-act="openF" data-id="k:note"><span class="e">🗒️</span>' + tt('Mes notes', 'ملاحظاتي') + '</button>' +
+      '<button class="short" style="background:#E5F0FF" data-act="openF" data-id="k:link"><span class="e">🔗</span>' + tt('Mes liens', 'روابطي') + '</button>' +
+      '<button class="short" style="background:#FFE6EE" data-act="openF" data-id="k:file"><span class="e">📁</span>' + tt('Autres fichiers', 'ملفات أخرى') + '</button>' +
       '</div>';
     if (ITEMS.length) {
       var hasOp = ITEMS.some(function (it) { return it.op; }), mode = U.rec || (hasOp ? 'op' : 'at');
@@ -284,7 +291,8 @@
     var its = ITEMS.filter(function (it) {
       if (scope && !scope[it.folder]) return false;
       var p = pathOf(it.folder).map(function (x) { return x.name; }).join(' ');
-      return (it.title + ' ' + (it.name || '') + ' ' + p).toLowerCase().indexOf(q) >= 0;
+      var extra = (it.text || '') + ' ' + (it.checks || []).map(function (c) { return c.t; }).join(' ') + ' ' + (it.url || '');
+      return (it.title + ' ' + (it.name || '') + ' ' + p + ' ' + extra).toLowerCase().indexOf(q) >= 0;
     });
     if (!fs.length && !its.length) return '<div class="empty">' + tt('Aucun résultat.', 'لا توجد نتائج.') + '</div>';
     var h = '';
@@ -334,7 +342,7 @@
     var id = U.folder, back = '<button class="ib soft" data-act="back" aria-label="' + esc(tt('Retour', 'رجوع')) + '"><svg class="flip" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>';
     /* listes virtuelles : tous les PDF / images / fichiers */
     if (id.indexOf('k:') === 0) {
-      var k = id.slice(2), lb = k === 'pdf' ? tt('Mes PDF', 'ملفات PDF') : k === 'img' ? tt('Mes Images', 'صوري') : tt('Mes fichiers', 'ملفاتي');
+      var k = id.slice(2), lb = k === 'pdf' ? tt('Mes PDF', 'ملفات PDF') : k === 'img' ? tt('Mes Images', 'صوري') : k === 'note' ? tt('Mes notes', 'ملاحظاتي') : k === 'link' ? tt('Mes liens', 'روابطي') : tt('Mes fichiers', 'ملفاتي');
       var l = ITEMS.filter(function (it) { return it.kind === k; });
       return '<div class="hdr">' + back + '<span class="t">' + esc(lb) + ' <small>(' + l.length + ')</small></span><span class="ib"></span></div>' +
         (l.length ? rowsHtml(l, true) : '<div class="empty">' + tt('Rien pour l\'instant.', 'لا شيء حاليًا.') + '</div>');
@@ -357,11 +365,11 @@
     if (ch.length) h += '<div class="fgrid">' + ch.map(tile).join('') + '</div>';
     if (f.sys !== 'fav' && (!f.parent || ch.length)) h += '<button class="pillbtn" data-act="newFolder">＋ ' + tt('Ajouter un dossier', 'إضافة مجلد') + ' ✨</button>';
     if (its.length || (!ch.length && f.parent)) {
-      var c = { all: its.length, pdf: 0, img: 0, file: 0 };
+      var c = { all: its.length, pdf: 0, img: 0, note: 0, link: 0, file: 0 };
       its.forEach(function (it) { c[it.kind]++; });
       var shown = its.filter(function (it) { return U.kind === 'all' || it.kind === U.kind; });
       if (ch.length || !f.parent) h += '<div class="sec"><h2>' + tt('Fichiers', 'الملفات') + '</h2></div>';
-      h += '<div class="chips">' + [['all', tt('Tous', 'الكل')], ['pdf', 'PDF'], ['img', tt('Images', 'صور')], ['file', tt('Autres', 'أخرى')]].filter(function (x) { return x[0] === 'all' || c[x[0]]; })
+      h += '<div class="chips">' + [['all', tt('Tous', 'الكل')], ['pdf', 'PDF'], ['img', tt('Images', 'صور')], ['note', tt('Notes', 'ملاحظات')], ['link', tt('Liens', 'روابط')], ['file', tt('Autres', 'أخرى')]].filter(function (x) { return x[0] === 'all' || c[x[0]]; })
         .map(function (x) { return '<button class="chip' + (U.kind === x[0] ? ' on' : '') + '" data-act="kind" data-k="' + x[0] + '">' + esc(x[1]) + '<b>' + c[x[0]] + '</b></button>'; }).join('') + '</div>';
       if (shown.length) h += rowsHtml(shown, f.sys === 'fav');
       else h += '<div class="empty"><span class="big">' + esc(f.emoji || '📁') + '</span>' +
@@ -374,7 +382,7 @@
   var BUSY = {};
   function loadThumbs(list) {
     list.forEach(function (it) {
-      if (THUMBS[it.id] !== undefined || BUSY[it.id]) return;
+      if (THUMBS[it.id] !== undefined || BUSY[it.id] || isDoc(it)) return;
       BUSY[it.id] = 1;
       getBlob('thumbs', it.id).then(function (b) {
         if (b) return b;
@@ -480,6 +488,7 @@
     })(null, 0);
     return '<div class="tree" id="tree">' + out.join('') + '</div>';
   }
+  function scrollTree() { var tr = $('tree'), on = tr && tr.querySelector('.on'); if (on) tr.scrollTop = Math.max(0, on.offsetTop - tr.clientHeight / 2); }
   function defaultDest() {
     var f = U.folder && FMAP[U.folder];
     if (f) return f.sys === 'fav' ? (f.parent || '') : f.id;
@@ -492,8 +501,8 @@
     sheet('<h2>' + tt('Ajouter', 'إضافة') + (inF ? ' · ' + esc(inF.name) : '') + '</h2><div class="opts">' +
       '<button class="opt" data-act="pickFiles"><span class="e">📄</span><span>' + tt('Fichier', 'ملف') + '<small>' + tt('PDF, image, document… (plusieurs à la fois)', 'PDF، صورة، مستند… (عدة ملفات معًا)') + '</small></span></button>' +
       '<button class="opt" data-act="newFolder"><span class="e">📁</span><span>' + (inF ? tt('Nouveau dossier', 'مجلد جديد') : tt('Nouvelle matière', 'مادة جديدة')) + '</span></button>' +
-      '<button class="opt dis" data-act="soon"><span class="e">🗒️</span><span>' + tt('Note écrite', 'ملاحظة كتابية') + '<small>' + tt('Bientôt', 'قريبًا') + '</small></span></button>' +
-      '<button class="opt dis" data-act="soon"><span class="e">🔗</span><span>' + tt('Lien', 'رابط') + '<small>' + tt('Bientôt', 'قريبًا') + '</small></span></button>' +
+      '<button class="opt" data-act="newNote"><span class="e">🗒️</span><span>' + tt('Note écrite', 'ملاحظة كتابية') + '<small>' + tt('Texte et cases à cocher', 'نص وخانات ✓') + '</small></span></button>' +
+      '<button class="opt" data-act="newLink"><span class="e">🔗</span><span>' + tt('Lien', 'رابط') + '<small>' + tt('Site, vidéo YouTube, Drive…', 'موقع، فيديو يوتيوب، درايف…') + '</small></span></button>' +
       '<button class="opt dis" data-act="soon"><span class="e">🎙️</span><span>' + tt('Note vocale', 'ملاحظة صوتية') + '<small>' + tt('Bientôt', 'قريبًا') + '</small></span></button>' +
       '</div>');
   }
@@ -510,7 +519,7 @@
       (files.length === 1 ? '<label for="fTitle">' + tt('Titre', 'العنوان') + '</label><input type="text" id="fTitle" value="' + esc(baseName(files[0].name)) + '">' : '') +
       '<label>' + tt('Ranger dans le dossier :', 'ضعيه في المجلد:') + '</label>' + treeHtml() +
       '<div class="btns"><button class="b sec" data-act="close">' + tt('Annuler', 'إلغاء') + '</button><button class="b pr" data-act="doAdd">' + tt('Enregistrer', 'حفظ') + '</button></div>');
-    var on = document.querySelector('#tree .on'); if (on) on.scrollIntoView({ block: 'center' });
+    scrollTree();
   }
   function doAdd() {
     if (!PICK || !FMAP[PICK]) { toast(tt('Choisissez un dossier', 'اختاري مجلدًا')); return; }
@@ -657,17 +666,155 @@
     p.then(refresh).then(function () { toast(tt('Déplacé ✓', 'تم النقل ✓')); }).catch(function () { toast(tt('Erreur', 'خطأ')); });
   }
 
+  /* ---------- notes écrites (post-it) ----------
+     item note : {id, kind:'note', title, text, checks:[{t, d}], color, folder, fav, at, up, size:0} */
+  var NCOL = { jaune: '#FFF1C2', rose: '#FFDDE6', menthe: '#D5F5EA', ciel: '#DCEEFF', lavande: '#ECE3FF', bleu: '#CFE0FF' };
+  var NE = null;
+  function noteBg(c) { return NCOL[c] || NCOL.jaune; }
+  /* dossier par défaut pour une note / un lien : dans une matière, son dossier « Mes notes » / « Liens utiles » */
+  function destFor(sys) {
+    var d = defaultDest(), f = d && FMAP[d];
+    if (f && !f.parent) kids(f.id).forEach(function (k) { if (k.sys === sys) d = k.id; });
+    return d;
+  }
+  /* si aucun dossier n'est connu (accueil), on le demande d'abord */
+  var AFTERPICK = null;
+  function chooseFolderThen(title, cb) {
+    PICK = ''; AFTERPICK = cb;
+    sheet('<h2>' + title + '</h2><label>' + tt('Dans quel dossier ?', 'في أي مجلد؟') + '</label>' + treeHtml() +
+      '<div class="btns"><button class="b sec" data-act="close">' + tt('Annuler', 'إلغاء') + '</button><button class="b pr" data-act="afterPick">' + tt('Continuer', 'متابعة') + '</button></div>');
+  }
+  function newNote(text) {
+    var d = destFor('notes');
+    if (d) { openNote(null, d, text); return; }
+    chooseFolderThen(tt('Nouvelle note', 'ملاحظة جديدة'), function (fid) { openNote(null, fid, text); });
+  }
+  function openNote(id, folder, text) {
+    var it = id ? find(id) : null;
+    if (it) markOpened(it);
+    NE = it ? { id: it.id, folder: it.folder, title: it.title || '', text: it.text || '', checks: (it.checks || []).map(function (c) { return { t: c.t, d: !!c.d }; }), color: it.color || 'jaune', dirty: false }
+      : { id: null, folder: folder, title: '', text: text || '', checks: [], color: 'jaune', dirty: !!text };
+    $('viewer').innerHTML = '<div class="vw ne" id="ne"></div>';
+    pushLayer(closeNote);
+    drawNote();
+    if (!it && !text) setTimeout(function () { var t = $('neTitle'); if (t) t.focus(); }, 50);
+  }
+  function drawNote(focusIdx) {
+    var e = NE; if (!e) return;
+    var p = pathOf(e.folder).map(function (x) { return x.name; }).join(' › ');
+    var done = e.checks.filter(function (c) { return c.d; }).length;
+    $('ne').innerHTML = '<div class="bar">' +
+      '<button class="ib" data-act="vclose" aria-label="' + esc(tt('Retour', 'رجوع')) + '"><svg class="flip" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>' +
+      '<div class="t" style="text-align:center">' + tt('Mes notes', 'ملاحظاتي') + '</div>' +
+      (e.id ? '<button class="ib" data-act="menu" data-id="' + e.id + '" aria-label="' + esc(tt('Options', 'خيارات')) + '">⋮</button>' : '') +
+      '<button class="ib ok" data-act="noteOk" aria-label="' + esc(tt('Enregistrer', 'حفظ')) + '">✓</button></div>' +
+      '<div class="body"><div class="postit" style="background:' + noteBg(e.color) + '"><span class="pin">📌</span>' +
+      '<input id="neTitle" class="nt" maxlength="120" value="' + esc(e.title) + '" placeholder="' + esc(tt('Titre… (ex. À retenir !)', 'العنوان… (مثال: À retenir !)')) + '">' +
+      '<textarea id="neText" rows="3" placeholder="' + esc(tt('Écrivez ici…', 'اكتبي هنا…')) + '">' + esc(e.text) + '</textarea>' +
+      '<div class="cks">' + e.checks.map(function (c, i) {
+        return '<div class="ck' + (c.d ? ' d' : '') + '"><button class="box" data-act="nCheck" data-i="' + i + '" aria-label="✓">' + (c.d ? '✓' : '') + '</button>' +
+          '<input data-ck="' + i + '" value="' + esc(c.t) + '" placeholder="' + esc(tt('Élément…', 'عنصر…')) + '"><button class="x" data-act="nDelCk" data-i="' + i + '" aria-label="' + esc(tt('Retirer', 'إزالة')) + '">✕</button></div>';
+      }).join('') + '</div>' +
+      '<button class="addck" data-act="nAddCk">☐ ＋ ' + tt('Ajouter une case à cocher', 'إضافة خانة ✓') + '</button>' +
+      (e.checks.length ? '<div class="prog">' + done + ' / ' + e.checks.length + ' ✓</div>' : '') +
+      '<span class="heart">♡</span></div>' +
+      '<div class="ncols">' + Object.keys(NCOL).map(function (k) { return '<button data-act="nColor" data-c="' + k + '" class="' + (e.color === k ? 'on' : '') + '" style="background:' + NCOL[k] + '" aria-label="' + k + '"></button>'; }).join('') + '</div>' +
+      '<button class="nfold" data-act="nFolder">📁 ' + esc(p || tt('Choisir un dossier', 'اختاري مجلدًا')) + ' <small>· ' + tt('changer', 'تغيير') + '</small></button>' +
+      '</div>';
+    grow($('neText'));
+    if (focusIdx != null) { var el = document.querySelector('[data-ck="' + focusIdx + '"]'); if (el) el.focus(); }
+  }
+  function grow(t) { if (!t) return; t.style.height = 'auto'; t.style.height = Math.max(70, t.scrollHeight + 2) + 'px'; }
+  function noteEmpty(e) { return !e.title.trim() && !e.text.trim() && !e.checks.some(function (c) { return c.t.trim(); }); }
+  function saveNote(e) {
+    var old = e.id ? find(e.id) : null, now = Date.now();
+    var n = {}; if (old) for (var k in old) n[k] = old[k];
+    n.id = e.id || uid(); n.kind = 'note'; n.folder = e.folder; n.color = e.color;
+    n.title = e.title.trim().slice(0, 120) || (e.text.trim().split('\n')[0] || '').slice(0, 60) || tt('Note', 'ملاحظة');
+    n.text = e.text; n.checks = e.checks.filter(function (c) { return c.t.trim(); }).map(function (c) { return { t: c.t.trim(), d: !!c.d }; });
+    n.size = 0; n.name = ''; n.type = ''; if (!old) { n.at = now; n.fav = false; n.subj = ''; }
+    n.up = now; n.op = now;
+    SET.last = e.folder; saveSet();
+    return putRecs('items', [n]);
+  }
+  function closeNote() {
+    var e = NE; NE = null; $('viewer').innerHTML = '';
+    if (e && !e.deleted && e.dirty && !(noteEmpty(e) && !e.id)) {
+      saveNote(e).then(refresh).then(function () { toast(tt('Note enregistrée ✓', 'تم حفظ الملاحظة ✓')); }).catch(function () { toast(tt('Erreur d\'enregistrement', 'خطأ في الحفظ')); });
+    } else render();
+  }
+
+  /* ---------- liens ----------
+     item lien : {id, kind:'link', title, url, folder, fav, at, size:0} */
+  function ytId(u) {
+    var m = String(u || '').match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
+    return m ? m[1] : '';
+  }
+  function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } }
+  function normUrl(u) {
+    u = String(u || '').trim(); if (!u) return '';
+    var m = u.match(/https?:\/\/\S+/i); if (m) return m[0];
+    if (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(u)) return 'https://' + u;
+    return '';
+  }
+  var LE = null; // lien en cours d'édition
+  function linkSheet(id, pre) {
+    var it = id ? find(id) : null;
+    LE = it ? { id: it.id } : { id: null };
+    PICK = it ? it.folder : destFor('liens');
+    pre = pre || {};
+    sheet('<h2>🔗 ' + (it ? tt('Modifier le lien', 'تعديل الرابط') : tt('Nouveau lien', 'رابط جديد')) + '</h2>' +
+      '<label for="lUrl">' + tt('Adresse (URL)', 'العنوان (الرابط)') + '</label>' +
+      '<div style="display:flex;gap:6px"><input type="text" id="lUrl" inputmode="url" autocomplete="off" value="' + esc(it ? it.url : (pre.url || '')) + '" placeholder="https://…" style="flex:1">' +
+      (navigator.clipboard && navigator.clipboard.readText ? '<button class="b sec" data-act="lPaste" style="flex:none;min-width:0">📋 ' + tt('Coller', 'لصق') + '</button>' : '') + '</div>' +
+      '<label for="lTitle">' + tt('Titre (facultatif)', 'العنوان (اختياري)') + '</label><input type="text" id="lTitle" maxlength="120" value="' + esc(it ? it.title : (pre.title || '')) + '" placeholder="' + esc(tt('ex. Cours ECG en vidéo', 'مثال: Cours ECG en vidéo')) + '">' +
+      '<label>' + tt('Ranger dans le dossier :', 'ضعيه في المجلد:') + '</label>' + treeHtml() +
+      '<div class="btns"><button class="b sec" data-act="close">' + tt('Annuler', 'إلغاء') + '</button><button class="b pr" data-act="lSave">' + tt('Enregistrer', 'حفظ') + '</button></div>');
+    scrollTree();
+  }
+  function saveLink() {
+    var url = normUrl($('lUrl').value);
+    if (!url) { toast(tt('Adresse invalide', 'الرابط غير صحيح')); return; }
+    if (!PICK || !FMAP[PICK]) { toast(tt('Choisissez un dossier', 'اختاري مجلدًا')); return; }
+    var title = ($('lTitle').value || '').trim().slice(0, 120);
+    var old = LE && LE.id ? find(LE.id) : null, n = {};
+    if (old) for (var k in old) n[k] = old[k];
+    else { n.id = uid(); n.kind = 'link'; n.at = Date.now(); n.fav = false; n.size = 0; n.name = ''; n.type = ''; n.subj = ''; }
+    n.url = url; n.title = title || (ytId(url) ? tt('Vidéo YouTube', 'فيديو يوتيوب') : hostOf(url)); n.folder = PICK;
+    SET.last = PICK; saveSet();
+    closeSheet();
+    putRecs('items', [n]).then(refresh).then(function () { toast(old ? tt('Modifié ✓', 'تم التعديل ✓') : tt('Lien enregistré ✓', 'تم حفظ الرابط ✓')); }).catch(function () { toast(tt('Erreur d\'enregistrement', 'خطأ في الحفظ')); });
+  }
+  function openLink(it) {
+    markOpened(it);
+    /* lien ouvert dans un nouvel onglet : l'application reste ouverte derrière */
+    var a = document.createElement('a'); a.href = it.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(render, 300);
+  }
+
+  /* partage depuis une autre application (Android : « Partager » → Ma Bibliothèque) */
+  function handleShareIn() {
+    var q; try { q = new URLSearchParams(location.search); } catch (e) { return; }
+    if (!q.has('url') && !q.has('text') && !q.has('title')) return;
+    var title = q.get('title') || '', text = q.get('text') || '', url = normUrl(q.get('url') || '') || normUrl(text);
+    try { history.replaceState(null, '', location.pathname); } catch (e) { }
+    if (url) linkSheet(null, { url: url, title: title });
+    else if (text || title) newNote((title ? title + '\n' : '') + text);
+  }
+
   /* ---------- menu d'un fichier ---------- */
   function menuSheet(id) {
     var it = find(id); if (!it) return;
     var p = pathOf(it.folder).map(function (x) { return x.name; }).join(' › ');
     sheet('<h2>' + kindEmoji(it.kind) + ' ' + esc(it.title) + '</h2>' +
-      '<p style="font-size:12px;color:var(--muted)">' + esc(p) + '<br>' + esc(it.name) + ' · ' + esc(fmtSize(it.size)) + ' · ' + esc(fmtDate(it.at)) + '</p><div class="opts">' +
+      '<p style="font-size:12px;color:var(--muted);word-break:break-all">' + esc(p) + '<br>' + (it.kind === 'link' ? esc(it.url) : it.kind === 'note' ? esc(fmtDate(it.up || it.at)) : esc(it.name) + ' · ' + esc(fmtSize(it.size)) + ' · ' + esc(fmtDate(it.at))) + '</p><div class="opts">' +
       '<button class="opt" data-act="favT" data-id="' + id + '"><span class="e">' + (it.fav ? '☆' : '⭐') + '</span><span>' + (it.fav ? tt('Retirer des favoris', 'إزالة من المفضلة') : tt('Ajouter aux favoris', 'إضافة إلى المفضلة')) + '</span></button>' +
-      '<button class="opt" data-act="rename" data-id="' + id + '"><span class="e">✏️</span><span>' + tt('Renommer', 'إعادة التسمية') + '</span></button>' +
+      (isDoc(it) ? '<button class="opt" data-act="edit" data-id="' + id + '"><span class="e">✏️</span><span>' + tt('Modifier', 'تعديل') + '</span></button>' :
+        '<button class="opt" data-act="rename" data-id="' + id + '"><span class="e">✏️</span><span>' + tt('Renommer', 'إعادة التسمية') + '</span></button>') +
       '<button class="opt" data-act="iMove" data-id="' + id + '"><span class="e">↪️</span><span>' + tt('Déplacer', 'نقل') + '</span></button>' +
       '<button class="opt" data-act="share" data-id="' + id + '"><span class="e">↗️</span><span>' + tt('Partager / Ouvrir avec…', 'مشاركة / فتح بـ…') + '</span></button>' +
-      '<button class="opt" data-act="download" data-id="' + id + '"><span class="e">⬇️</span><span>' + tt('Télécharger', 'تنزيل') + '</span></button>' +
+      (isDoc(it) ? '' : '<button class="opt" data-act="download" data-id="' + id + '"><span class="e">⬇️</span><span>' + tt('Télécharger', 'تنزيل') + '</span></button>') +
       '<button class="opt" data-act="askDel" data-id="' + id + '" style="color:#B3261E"><span class="e">🗑️</span><span>' + tt('Supprimer', 'حذف') + '</span></button></div>');
   }
   function renameSheet(id) {
@@ -683,7 +830,7 @@
   }
   function askDel(id) {
     var it = find(id); if (!it) return;
-    sheet('<h2>' + tt('Supprimer ce fichier ?', 'حذف هذا الملف؟') + '</h2><p><b>' + esc(it.title) + '</b> (' + esc(fmtSize(it.size)) + ')</p>' +
+    sheet('<h2>' + (it.kind === 'note' ? tt('Supprimer cette note ?', 'حذف هذه الملاحظة؟') : it.kind === 'link' ? tt('Supprimer ce lien ?', 'حذف هذا الرابط؟') : tt('Supprimer ce fichier ?', 'حذف هذا الملف؟')) + '</h2><p><b>' + esc(it.title) + '</b>' + (it.size ? ' (' + esc(fmtSize(it.size)) + ')' : '') + '</p>' +
       '<p style="font-size:12.5px;color:var(--muted)">' + tt('Vous pourrez annuler pendant quelques secondes juste après.', 'يمكنك التراجع خلال ثوانٍ بعد الحذف.') + '</p>' +
       '<div class="btns"><button class="b sec" data-act="close">' + tt('Garder', 'إبقاء') + '</button><button class="b dng" data-act="doDel" data-id="' + id + '">' + tt('Supprimer', 'حذف') + '</button></div>');
   }
@@ -691,6 +838,7 @@
     var it = find(id); if (!it) return;
     closeSheet();
     if (VIEW && VIEW.it.id === id) { SKIPPOP++; LAYERS.pop(); closeViewer(); try { history.back(); } catch (e) { SKIPPOP--; } }
+    if (NE && NE.id === id) { NE.deleted = true; SKIPPOP++; LAYERS.pop(); closeNote(); try { history.back(); } catch (e) { SKIPPOP--; } }
     Promise.all([getBlob('blobs', id), getBlob('thumbs', id)]).then(function (r) {
       var keep = { it: it, blob: r[0], thumb: r[1] };
       return tx(['items', 'blobs', 'thumbs'], 'readwrite', function (t) { t.objectStore('items').delete(id); t.objectStore('blobs').delete(id); t.objectStore('thumbs').delete(id); }).then(function () {
@@ -717,6 +865,12 @@
     }).catch(function () { toast(tt('Fichier introuvable', 'الملف غير موجود')); });
   }
   function share(it) {
+    if (isDoc(it)) {
+      var txt = it.kind === 'link' ? it.url : [it.title, it.text || ''].concat((it.checks || []).map(function (c) { return (c.d ? '☑ ' : '☐ ') + c.t; })).join('\n');
+      if (navigator.share) navigator.share(it.kind === 'link' ? { title: it.title, url: it.url } : { title: it.title, text: txt }).catch(function () { });
+      else if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { toast(tt('Copié ✓', 'تم النسخ ✓')); });
+      return;
+    }
     fileFor(it).then(function (f) {
       if (navigator.canShare && navigator.share && navigator.canShare({ files: [f] })) return navigator.share({ files: [f], title: it.title }).catch(function () { });
       download(it);
@@ -734,6 +888,8 @@
   }
   function openViewer(id) {
     var it = find(id); if (!it) return;
+    if (it.kind === 'note') { openNote(id); return; }
+    if (it.kind === 'link') { openLink(it); return; }
     markOpened(it);
     if (it.kind === 'file') { menuSheet(id); return; }
     VIEW = { it: it, url: null, doc: null, zoom: 1, obs: null, rendered: {}, cur: 1, n: 1 };
@@ -884,7 +1040,22 @@
     else if (a === 'undo') { var f = UNDO; UNDO = null; $('toast').innerHTML = ''; if (f) f(); }
     else if (a === 'share') { var it = find(id); if (it) share(it); }
     else if (a === 'download') { var it2 = find(id); if (it2) download(it2); }
-    else if (a === 'vclose') { if (VIEW) popLayer(false); }
+    else if (a === 'vclose') { if (VIEW || NE) popLayer(false); }
+    else if (a === 'newNote') { closeSheet(); setTimeout(function () { newNote(''); }, 30); }
+    else if (a === 'newLink') { closeSheet(); setTimeout(function () { linkSheet(null); }, 30); }
+    else if (a === 'afterPick') { var cb = AFTERPICK, fid = PICK; if (!fid || !FMAP[fid]) { toast(tt('Choisissez un dossier', 'اختاري مجلدًا')); return; } AFTERPICK = null; closeSheet(); if (cb) setTimeout(function () { cb(fid); }, 30); }
+    else if (a === 'edit') { var ie = find(id); closeSheet(); if (ie && ie.kind === 'note') { if (!(NE && NE.id === id)) setTimeout(function () { openNote(id); }, 30); } else if (ie) setTimeout(function () { linkSheet(id); }, 30); }
+    else if (a === 'noteOk') { if (NE) popLayer(false); }
+    else if (a === 'nCheck') { var ci = +el.getAttribute('data-i'); NE.checks[ci].d = !NE.checks[ci].d; NE.dirty = true; drawNote(); }
+    else if (a === 'nAddCk') { NE.checks.push({ t: '', d: false }); drawNote(NE.checks.length - 1); }
+    else if (a === 'nDelCk') {
+      var di = +el.getAttribute('data-i'), gone = NE.checks.splice(di, 1)[0], ne0 = NE; NE.dirty = true; drawNote();
+      if (gone && gone.t.trim()) toast(tt('Élément retiré', 'أزيل العنصر'), function () { if (NE === ne0) { NE.checks.splice(di, 0, gone); drawNote(); } });
+    }
+    else if (a === 'nColor') { NE.color = el.getAttribute('data-c'); NE.dirty = true; drawNote(); }
+    else if (a === 'nFolder') { var ne1 = NE; chooseFolderThen(tt('Ranger la note', 'مكان الملاحظة'), function (fid) { if (NE === ne1) { NE.folder = fid; NE.dirty = true; drawNote(); } }); PICK = NE.folder; document.querySelectorAll('#tree button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-id') === PICK); }); }
+    else if (a === 'lPaste') { navigator.clipboard.readText().then(function (t) { var u = normUrl(t); if (u) $('lUrl').value = u; else toast(tt('Aucun lien dans le presse-papiers', 'لا يوجد رابط منسوخ')); }).catch(function () { toast(tt('Collez avec un appui long', 'الصقي بالضغط المطوّل')); }); }
+    else if (a === 'lSave') saveLink();
     else if (a === 'zoom') zoomView(+el.getAttribute('data-z'));
     else if (a === 'pgGo') { if (VIEW && VIEW.doc) goPage(VIEW.cur + (+el.getAttribute('data-d'))); }
     else if (a === 'rec') { U.rec = el.getAttribute('data-r'); render(); }
@@ -900,14 +1071,21 @@
       folderSheet(FEDIT.id, FEDIT.parent);
     });
   });
+  document.addEventListener('keydown', function (ev) {
+    var t = ev.target;
+    if (NE && ev.key === 'Enter' && t.hasAttribute && t.hasAttribute('data-ck')) { ev.preventDefault(); var i = +t.getAttribute('data-ck'); NE.checks.splice(i + 1, 0, { t: '', d: false }); NE.dirty = true; drawNote(i + 1); }
+  });
   /* champs de recherche et prénom (affichage mis à jour sans perdre le clavier) */
   document.addEventListener('input', function (ev) {
     var t = ev.target;
     if (t.id === 'q') { U.q = t.value; var r = $('results'); if (U.q.trim() && r) r.innerHTML = searchResults(U.q, null); else { render(); var q = $('q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } } }
     else if (t.id === 'fq') { U.fq = t.value; render(); var fq = $('fq'); if (fq) { fq.focus(); fq.setSelectionRange(fq.value.length, fq.value.length); } }
     else if (t.id === 'pName') { SET.name = t.value.slice(0, 40); saveSet(); }
+    else if (NE && t.id === 'neTitle') { NE.title = t.value; NE.dirty = true; }
+    else if (NE && t.id === 'neText') { NE.text = t.value; NE.dirty = true; grow(t); }
+    else if (NE && t.hasAttribute && t.hasAttribute('data-ck')) { var i = +t.getAttribute('data-ck'); if (NE.checks[i]) { NE.checks[i].t = t.value; NE.dirty = true; } }
   });
 
   applyLang();
-  refresh();
+  refresh().then(handleShareIn);
 })();
