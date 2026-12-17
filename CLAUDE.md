@@ -29,7 +29,8 @@
 - Fait (phase 2) : « Ouverts récemment » (`op`), reprise à la dernière page d'un PDF (`pg`), visionneuse comme la maquette (pages ‹ n/N › + zoom en bas, ⬇ et ⋮ en haut).
 - Fait (phase 3) : notes `kind:'note'` {title,text,checks[{t,d}],color,up} éditées en post-it (`openNote/drawNote/closeNote`, enregistrement auto en sortant) ; liens `kind:'link'` {url} (`linkSheet/openLink`, miniature YouTube i.ytimg.com) ; partage Android vers l'app (`share_target` du manifeste → `handleShareIn`). Pas encore : image dans une note.
 - Fait (phase 4) : notes vocales `kind:'audio'` {dur,pos,memo} : enregistreur `openRecorder/startRec/stopRec/saveRec` (MediaRecorder webm/opus, jamais perdu : retour = sauvegarde auto, « Jeter » avec confirmation), lecteur `openAudio` (±15 s, vitesse, reprise à la dernière position, note écrite avec horodatage). Les anciens fichiers audio `kind:'file'` sont reconnus par `isAudio()`.
-- À faire : 5) vidéos ; 6) sauvegarde/export.
+- Fait (phase 5) : vidéos `kind:'video'` (aperçu = image à 1 s, lecteur = `openAudio` avec <video>, plein écran) ; liens YouTube lus dans l'app (`openYt`, youtube-nocookie) + bouton « Ouvrir dans YouTube » ; « Mes vidéos » = vidéos + liens YouTube ; ajout dans une matière → sous-dossier selon le type.
+- À faire : 6) sauvegarde/export (important : tout est seulement dans le téléphone) ; image dans une note.
 
 ## Tester honnêtement
 - `python3 -m http.server`, Playwright + Chromium (360×640). Tout est testé **sur ordinateur seulement**, jamais sur le téléphone d'Ib : le dire. Incertain sur téléphone : bouton retour Android, partage, gros fichiers.
