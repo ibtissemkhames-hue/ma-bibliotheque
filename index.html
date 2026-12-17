@@ -11,7 +11,7 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Ma Bibliothèque</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&family=Poppins:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Cairo:wght@400;600;700&family=Poppins:wght@400;500;600;700&display=swap">
 <style>
 :root{
   --bg:#FFF6F9; --card:#FFFFFF; --bd:#F3DDE7; --ink:#1F2A44; --muted:#6E6580;
@@ -159,7 +159,7 @@ button{border:0;background:none;cursor:pointer;padding:0}
 .emojis button{font-size:22px;padding:6px 0;border-radius:10px;background:#FFF7FA}
 .emojis button.on{background:#FFD5E1;outline:2px solid var(--btn)}
 .prev{display:flex;justify-content:center;margin:4px 0 2px}
-.tree{max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:3px}
+.tree{max-height:40vh;overflow:auto;position:relative;display:flex;flex-direction:column;gap:3px}
 .tree button{display:flex;align-items:center;gap:8px;text-align:start;padding:7px 10px;border-radius:10px;background:#FFF7FA;font-size:13.5px}
 .tree button.on{background:#FFD5E1;font-weight:600}
 .tree button:disabled{opacity:.4}
@@ -190,6 +190,36 @@ button{border:0;background:none;cursor:pointer;padding:0}
 .pgnav span{background:#F3EEF8;border-radius:999px;padding:7px 16px;font-size:13.5px;font-weight:600;min-width:76px;text-align:center}
 .zb{width:46px;height:42px;border-radius:12px;font-size:17px;position:relative;color:var(--ink)}
 .zb b{position:absolute;font-size:12px;top:9px;left:50%;transform:translateX(-62%);color:var(--ink)}
+/* lignes : notes et liens */
+.row .th.note{font-size:26px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.04)}
+.row .th.link{background:#E5F0FF;position:relative}
+.row .th .play{position:absolute;width:24px;height:24px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;padding-left:2px}
+
+/* éditeur de note (post-it) */
+.ne .body{padding:16px 16px 30px}
+.ne .ib.ok{background:#fff;color:var(--violet);border:2px solid var(--violet);border-radius:50%;width:36px;height:36px;font-size:17px}
+.postit{position:relative;border-radius:6px 6px 22px 6px;padding:22px 18px 30px;box-shadow:0 10px 24px rgba(120,90,40,.16),0 2px 4px rgba(0,0,0,.05);max-width:520px;margin:0 auto;transform:rotate(-.6deg)}
+.postit .pin{position:absolute;top:-10px;left:18px;font-size:24px}
+[dir=rtl] .postit .pin{left:auto;right:18px}
+.postit .nt{width:100%;border:0;background:transparent;outline:0;font-family:'Caveat','Cairo',cursive;font-size:30px;font-weight:700;color:#1F2A44;padding:2px 0 0;border-bottom:3px solid #F2547D66}
+.postit textarea{width:100%;border:0;background:transparent;outline:0;resize:none;font-family:'Caveat','Cairo',cursive;font-size:22px;line-height:1.35;color:#1F2A44;margin-top:10px;min-height:70px}
+.postit ::placeholder{color:#1F2A4466}
+.cks{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.ck{display:flex;align-items:center;gap:8px}
+.ck .box{width:26px;height:26px;border-radius:7px;border:2.5px solid #3D8BD9;background:#fff8;flex:none;color:#2E9E5B;font-weight:800;font-size:16px;line-height:1}
+.ck.d .box{border-color:#2E9E5B;background:#fff}
+.ck input{flex:1;min-width:0;border:0;background:transparent;outline:0;font-family:'Caveat','Cairo',cursive;font-size:22px;color:#1F2A44;padding:4px 0}
+.ck.d input{text-decoration:line-through;color:#1F2A4488}
+.ck .x{width:30px;height:30px;color:#1F2A4466;font-size:14px;flex:none}
+.addck{margin-top:8px;font-size:13px;color:#5B4A8A;font-weight:500;padding:6px 0}
+.prog{font-size:12px;color:#5B4A8A;margin-top:4px}
+.postit .heart{position:absolute;right:16px;bottom:8px;font-size:28px;color:#F2547D}
+[dir=rtl] .postit .heart{right:auto;left:16px}
+.ncols{display:flex;justify-content:center;gap:12px;margin:22px 0 14px}
+.ncols button{width:34px;height:34px;border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.08),0 2px 5px rgba(0,0,0,.08)}
+.ncols button.on{box-shadow:0 0 0 3px #fff,0 0 0 5px var(--violet)}
+.nfold{display:block;margin:0 auto;background:#fff;border-radius:999px;padding:10px 18px;font-size:13px;font-weight:500;box-shadow:0 3px 10px rgba(142,107,232,.12);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nfold small{color:var(--violet)}
 </style>
 </head>
 <body>
