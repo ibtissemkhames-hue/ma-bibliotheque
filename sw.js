@@ -2,7 +2,7 @@
    Les résumés eux-mêmes sont dans IndexedDB (pas dans ce cache).
    Quand vous changez les fichiers, augmentez le numéro de VERSION pour forcer la mise à jour.
    IMPORTANT : ne supprimer que les caches « bib-… » (d autres applications peuvent partager le même domaine github.io). */
-var VERSION = 'bib-v6';
+var VERSION = 'bib-v7';
 var FILES = ['./', './index.html', './app.js', './manifest.webmanifest', './icon-192.png', './icon-512.png',
   './pdfjs/pdf.min.mjs', './pdfjs/pdf.worker.min.mjs'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); })); });
