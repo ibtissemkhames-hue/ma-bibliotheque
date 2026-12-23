@@ -758,7 +758,8 @@
     MOVE = { type: type, id: id };
     var cur = type === 'item' ? (find(id) || {}).folder : (FMAP[id] || {}).parent;
     PICK = cur || '';
-    sheet('<h2>' + tt('Déplacer vers…', 'نقل إلى…') + '</h2>' + treeHtml(type === 'folder' ? id : null) +
+    var what = type === 'item' ? (find(id) || {}).title : (FMAP[id] || {}).name;
+    sheet('<h2>' + tt('Déplacer vers…', 'نقل إلى…') + '</h2>' + (what ? '<p class="mvw">' + (type === 'item' ? '📄 ' : '📁 ') + esc(what) + '</p>' : '') + treeHtml(type === 'folder' ? id : null) +
       '<div class="btns"><button class="b sec" data-act="close">' + tt('Annuler', 'إلغاء') + '</button><button class="b pr" data-act="doMove">' + tt('Déplacer', 'نقل') + '</button></div>');
   }
   function doMove() {
@@ -1397,7 +1398,7 @@
       '<button class="opt" data-act="favT" data-id="' + id + '"><span class="e">' + (it.fav ? '☆' : '⭐') + '</span><span>' + (it.fav ? tt('Retirer des favoris', 'إزالة من المفضلة') : tt('Ajouter aux favoris', 'إضافة إلى المفضلة')) + '</span></button>' +
       (isDoc(it) ? '<button class="opt" data-act="edit" data-id="' + id + '"><span class="e">✏️</span><span>' + tt('Modifier', 'تعديل') + '</span></button>' :
         '<button class="opt" data-act="rename" data-id="' + id + '"><span class="e">✏️</span><span>' + tt('Renommer', 'إعادة التسمية') + '</span></button>') +
-      '<button class="opt" data-act="iMove" data-id="' + id + '"><span class="e">↪️</span><span>' + tt('Déplacer', 'نقل') + '</span></button>' +
+      '<button class="opt" data-act="iMove" data-id="' + id + '"><span class="e">↪️</span><span>' + tt('Déplacer', 'نقل') + '<small>' + tt('Astuce : appui long sur le fichier', 'نصيحة: ضغطة مطوّلة على الملف') + '</small></span></button>' +
       '<button class="opt" data-act="share" data-id="' + id + '"><span class="e">↗️</span><span>' + tt('Partager / Ouvrir avec…', 'مشاركة / فتح بـ…') + '</span></button>' +
       (isDoc(it) ? '' : '<button class="opt" data-act="download" data-id="' + id + '"><span class="e">⬇️</span><span>' + tt('Télécharger', 'تنزيل') + '</span></button>') +
       '<button class="opt" data-act="askDel" data-id="' + id + '" style="color:#B3261E"><span class="e">🗑️</span><span>' + tt('Supprimer', 'حذف') + '</span></button></div>');
@@ -1596,6 +1597,34 @@
   }
 
   /* ---------- clics (un seul gestionnaire) ---------- */
+  /* ---------- appui long sur un fichier ou un dossier = « Déplacer vers… » ---------- */
+  var LP = null, LPDONE = 0;
+  function lpTarget(r) {
+    if (r.classList.contains('r2')) { var b = r.querySelector('[data-act=open]'), iid = b && b.getAttribute('data-id'); return iid && find(iid) ? { type: 'item', id: iid } : null; }
+    var fid = r.getAttribute('data-act') === 'openF' ? r.getAttribute('data-id') : null, f = fid && FMAP[fid];
+    return f && f.parent ? { type: 'folder', id: fid } : null; // une matière (sans parent) ne se déplace pas
+  }
+  function lpCancel() { if (LP) { clearTimeout(LP.t); LP.el.classList.remove('lpw'); LP = null; } }
+  document.addEventListener('pointerdown', function (ev) {
+    lpCancel();
+    if (ev.button) return;
+    var r = ev.target.closest('.row.r2, .ftile'); if (!r || ev.target.closest('.mn, .stb')) return;
+    var info = lpTarget(r); if (!info) return;
+    LP = { x: ev.clientX, y: ev.clientY, el: r };
+    r.classList.add('lpw');
+    LP.t = setTimeout(function () {
+      var el = LP && LP.el; LP = null; if (!el) return;
+      el.classList.remove('lpw'); LPDONE = Date.now();
+      try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) { }
+      moveSheet(info.type, info.id);
+    }, 550);
+  }, true);
+  document.addEventListener('pointermove', function (ev) { if (LP && (Math.abs(ev.clientX - LP.x) > 10 || Math.abs(ev.clientY - LP.y) > 10)) lpCancel(); }, true);
+  ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, lpCancel, true); });
+  window.addEventListener('scroll', lpCancel, true);
+  /* le « clic » qui suit un appui long ne doit rien ouvrir (ni fermer la fenêtre qui vient de s'ouvrir) */
+  window.addEventListener('click', function (ev) { if (Date.now() - LPDONE < 800) { LPDONE = 0; ev.stopPropagation(); ev.preventDefault(); } }, true);
+  document.addEventListener('contextmenu', function (ev) { if (ev.target.closest && ev.target.closest('.row.r2, .ftile')) ev.preventDefault(); });
   document.addEventListener('click', function (ev) {
     var el = ev.target.closest('[data-act]'); if (!el) return;
     var a = el.getAttribute('data-act'), id = el.getAttribute('data-id');
