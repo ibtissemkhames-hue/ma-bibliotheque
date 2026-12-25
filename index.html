@@ -180,7 +180,9 @@ button{border:0;background:none;cursor:pointer;padding:0}
 .vw .body.imgv.zoom img{max-width:none;max-height:none}
 .pages{padding:12px 0 24px;display:flex;flex-direction:column;align-items:center;gap:12px}
 .pg{background:#fff;box-shadow:0 4px 16px rgba(31,42,68,.12);position:relative;border-radius:6px;overflow:hidden}
-.pg canvas{display:block;width:100%;height:100%}
+.pg canvas{display:block;width:100%;height:100%;position:absolute;inset:0}
+.pages{transform-origin:0 0;will-change:auto}
+#vbody:not(.imgv){touch-action:pan-x pan-y}
 .pg .n{position:absolute;bottom:4px;right:6px;font-size:10px;color:#999}
 .vw .msg{color:var(--muted);text-align:center;padding:40px 20px;line-height:1.6;font-size:13.5px}
 .vw .msg .b{display:inline-block;margin-top:12px;min-width:0}

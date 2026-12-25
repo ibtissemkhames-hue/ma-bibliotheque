@@ -1534,36 +1534,90 @@
     VIEW = null; $('viewer').innerHTML = '';
     render();
   }
-  function layoutPdf(goTo) {
+  /* ---------- PDF en haute qualité ----------
+     Chaque page est dessinée à la taille réelle de l'écran (densité de pixels du téléphone × zoom).
+     Le zoom à deux doigts est géré ici (et non par le navigateur, qui agrandissait une image floue) :
+     pendant le geste on agrandit l'image actuelle, puis on redessine nette à la nouvelle taille.
+     Les pages loin de l'écran sont libérées pour ne pas saturer la mémoire. */
+  var PDF_MAXZ = 4, PDF_MAXPX = 12e6;
+  function layoutPdf(goTo, after) {
     var v = VIEW, doc = v.doc, body = $('vbody');
     var avail = Math.max(200, body.clientWidth - 20) * v.zoom;
-    v.rendered = {};
+    v.avail = avail; v.rendered = {}; v.tok = (v.tok || 0) + 1;
     if (v.obs) v.obs.disconnect();
+    /* on garde l'ancienne image de chaque page (étirée) jusqu'à ce que la nouvelle soit prête : pas d'écran blanc */
+    var olds = {};
+    body.querySelectorAll('.pg').forEach(function (el) { var c = el.querySelector('canvas'); if (c) olds[el.getAttribute('data-p')] = c; });
     doc.getPage(1).then(function (p1) {
       if (VIEW !== v) return;
       var vp1 = p1.getViewport({ scale: 1 }), ratio = vp1.height / vp1.width, h = '';
       for (var i = 1; i <= doc.numPages; i++) h += '<div class="pg" data-p="' + i + '" style="width:' + Math.round(avail) + 'px;height:' + Math.round(avail * ratio) + 'px"><span class="n">' + i + '</span></div>';
-      body.innerHTML = '<div class="pages" style="' + (v.zoom > 1 ? 'align-items:flex-start;padding-inline:10px;width:max-content;min-width:100%' : '') + '">' + h + '</div>';
+      body.innerHTML = '<div class="pages" id="vpages" style="' + (v.zoom > 1 ? 'align-items:flex-start;padding-inline:10px;width:max-content;min-width:100%' : '') + '">' + h + '</div>';
+      Object.keys(olds).forEach(function (k) { var el = body.querySelector('.pg[data-p="' + k + '"]'); if (el) { olds[k].classList.add('old'); el.insertBefore(olds[k], el.firstChild); } });
       v.obs = new IntersectionObserver(function (ents) {
-        ents.forEach(function (en) { if (en.isIntersecting) drawPage(v, +en.target.getAttribute('data-p'), en.target, avail); });
-      }, { root: body, rootMargin: '600px 0px' });
+        ents.forEach(function (en) {
+          var n = +en.target.getAttribute('data-p');
+          if (en.isIntersecting) drawPage(v, n, en.target);
+          else { v.rendered[n] = 0; en.target.querySelectorAll('canvas').forEach(function (c) { c.width = c.height = 0; c.remove(); }); }
+        });
+      }, { root: body, rootMargin: '700px 300px' });
       body.querySelectorAll('.pg').forEach(function (el) { v.obs.observe(el); });
       body.onscroll = function () { updatePgInd(v); };
-      if (goTo > 1) goPage(goTo); else updatePgInd(v);
+      if (after) { after(); updatePgInd(v); }
+      else if (goTo > 1) goPage(goTo); else updatePgInd(v);
     });
   }
-  function drawPage(v, n, el, avail) {
+  function drawPage(v, n, el) {
     if (v.rendered[n] || VIEW !== v) return;
-    v.rendered[n] = 1;
+    var tok = v.rendered[n] = ++v.tok, avail = v.avail;
     v.doc.getPage(n).then(function (pg) {
-      if (VIEW !== v) return;
-      var vp0 = pg.getViewport({ scale: 1 }), dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-      var vp = pg.getViewport({ scale: avail / vp0.width * dpr });
+      if (VIEW !== v || v.rendered[n] !== tok) return;
+      var vp0 = pg.getViewport({ scale: 1 }), dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), 4);
+      var sc = avail / vp0.width * dpr;
+      if (vp0.width * vp0.height * sc * sc > PDF_MAXPX) sc = Math.sqrt(PDF_MAXPX / (vp0.width * vp0.height));
+      var vp = pg.getViewport({ scale: sc });
       el.style.height = Math.round(avail * vp0.height / vp0.width) + 'px';
-      var cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
-      return pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise.then(function () { if (VIEW === v) el.insertBefore(cv, el.firstChild); });
-    }).catch(function () { v.rendered[n] = 0; });
+      var cv = document.createElement('canvas'); cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
+      return pg.render({ canvasContext: cv.getContext('2d', { alpha: false }), viewport: vp }).promise.then(function () {
+        if (VIEW !== v || v.rendered[n] !== tok) { cv.width = cv.height = 0; return; }
+        el.querySelectorAll('canvas').forEach(function (c) { c.width = c.height = 0; c.remove(); });
+        el.insertBefore(cv, el.firstChild);
+      });
+    }).catch(function () { if (v.rendered[n] === tok) v.rendered[n] = 0; });
   }
+  /* zoom vers une valeur précise en gardant le même point du document sous les doigts (fx, fy = position dans l'écran) */
+  function pdfZoomTo(z, fx, fy) {
+    var v = VIEW, body = $('vbody'); if (!v || !v.doc || !body) return;
+    z = Math.max(1, Math.min(PDF_MAXZ, Math.round(z * 100) / 100));
+    if (Math.abs(z - v.zoom) < 0.02) return;
+    if (fx == null) { fx = body.clientWidth / 2; fy = body.clientHeight / 2; }
+    var cx = body.scrollLeft + fx, cy = body.scrollTop + fy, oldA = v.avail || 1;
+    v.zoom = z;
+    layoutPdf(0, function () { var r = v.avail / oldA; body.scrollLeft = cx * r - fx; body.scrollTop = cy * r - fy; });
+  }
+  var PINCH = null;
+  function pinchDist(t) { var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY; return Math.sqrt(dx * dx + dy * dy) || 1; }
+  document.addEventListener('touchstart', function (ev) {
+    var v = VIEW, body = $('vbody'), pages = $('vpages');
+    if (!v || !v.doc || !body || !pages || ev.touches.length !== 2 || !body.contains(ev.target)) return;
+    var r = body.getBoundingClientRect();
+    var fx = (ev.touches[0].clientX + ev.touches[1].clientX) / 2 - r.left, fy = (ev.touches[0].clientY + ev.touches[1].clientY) / 2 - r.top;
+    PINCH = { d0: pinchDist(ev.touches), z0: v.zoom, s: 1, fx: fx, fy: fy, pages: pages };
+    pages.style.transformOrigin = (body.scrollLeft + fx) + 'px ' + (body.scrollTop + fy) + 'px';
+  }, { passive: true });
+  document.addEventListener('touchmove', function (ev) {
+    if (!PINCH || ev.touches.length !== 2) return;
+    ev.preventDefault();
+    var z = Math.max(1, Math.min(PDF_MAXZ, PINCH.z0 * pinchDist(ev.touches) / PINCH.d0));
+    PINCH.s = z / PINCH.z0; PINCH.pages.style.transform = 'scale(' + PINCH.s + ')';
+  }, { passive: false });
+  function pinchEnd(ev) {
+    if (!PINCH || (ev.touches && ev.touches.length >= 2)) return;
+    var P = PINCH; PINCH = null;
+    P.pages.style.transform = ''; P.pages.style.transformOrigin = '';
+    if (Math.abs(P.s - 1) > 0.03) pdfZoomTo(P.z0 * P.s, P.fx, P.fy);
+  }
+  document.addEventListener('touchend', pinchEnd); document.addEventListener('touchcancel', pinchEnd);
   function updatePgInd(v) {
     var ind = $('pgind'), body = $('vbody'); if (!ind || !body || VIEW !== v || !v.doc) return;
     var mid = body.scrollTop + body.clientHeight / 2, cur = 1;
@@ -1580,9 +1634,9 @@
   function zoomView(dir) {
     var v = VIEW; if (!v) return;
     var steps = [1, 1.5, 2, 3], i = Math.max(0, Math.min(steps.length - 1, steps.indexOf(v.zoom) + dir));
-    if (steps[i] === v.zoom) return;
     var body = $('vbody');
     if (v.it.kind === 'img') {
+      if (steps[i] === v.zoom) return;
       var im = body.querySelector('img'); if (!im) return;
       var fx = body.scrollWidth ? (body.scrollLeft + body.clientWidth / 2) / body.scrollWidth : .5, fy = body.scrollHeight ? (body.scrollTop + body.clientHeight / 2) / body.scrollHeight : .5;
       v.zoom = steps[i];
@@ -1592,8 +1646,9 @@
       return;
     }
     if (!v.doc) return;
-    var page = v.cur;
-    v.zoom = steps[i]; layoutPdf(page);
+    var z = dir > 0 ? PDF_MAXZ : 1;
+    [1, 1.5, 2, 3, 4].forEach(function (x) { if (dir > 0 ? (x > v.zoom + 0.01 && x < z) : (x < v.zoom - 0.01 && x > z)) z = x; });
+    pdfZoomTo(z);
   }
 
   /* ---------- clics (un seul gestionnaire) ---------- */

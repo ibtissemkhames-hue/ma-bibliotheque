@@ -34,6 +34,7 @@
 - Fait (phase 7) : écran de sous-dossier comme la maquette (`subFolderView` : bannière aux couleurs de la matière, titre 2 lignes, puces avec icônes SVG `ico()`, recherche « dans ce dossier » `#fq` + tri `SET.sort` new/old/az/size via `sortSheet/setSort`) ; lignes `.row.r2` (bande de couleur, grande miniature, pastille du type, étoile `favQ`, ⋮) ; bouton + à la couleur du dossier (`body.infold`).
 - Fait (phase 8) : images dans une note : `note.imgs = [clés]`, chaque image dans la table `blobs` sous sa clé `ni_…` (réduite à 2000 px si > 1,5 Mo). Retirer = toast « Annuler », effacement réel à l’enregistrement ; suppression de la note / du dossier, sauvegarde (`fichiers/ni_…`), restauration et partage gèrent ces images (`noteImgs()`).
 - Fait (phase 9) : appui long (550 ms, `pointerdown` + `lpTarget`) sur une ligne `.row.r2` ou une tuile de dossier (pas une matière) = `moveSheet` ; un doigt qui bouge annule ; le clic qui suit est bloqué (`LPDONE`) ; menu contextuel du navigateur bloqué sur ces éléments.
+- Fait (phase 10) : PDF net : pages dessinées à la densité réelle de l’écran (jusqu’à ×4, plafond `PDF_MAXPX` = 12 Mpx par page) ; zoom à deux doigts maison (`touch-action: pan-x pan-y` sur `#vbody`, aperçu CSS `scale` puis `pdfZoomTo` redessine net en gardant le point sous les doigts, 1 à 4) ; l’ancienne image reste affichée jusqu’à la nouvelle ; pages loin de l’écran libérées (mémoire).
 - À faire / idées : synchronisation en ligne (non demandée).
 
 ## Tester honnêtement
